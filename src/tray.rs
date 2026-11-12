@@ -1,8 +1,9 @@
 use std::sync::mpsc::Sender;
 
-use ksni::menu::{MenuItem, StandardItem};
+use ksni::menu::{MenuItem, RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::{Icon, Orientation, ToolTip};
 
+use crate::i18n::Lang;
 use crate::icon;
 
 pub struct DimTray {
@@ -10,7 +11,9 @@ pub struct DimTray {
     pub step: u8,
     pub min: u8,
     pub invert: bool,
-    pub backends: Vec<String>,
+    pub lang: Lang,
+    /// Backend descriptions per language, indexed like [`Lang::ALL`].
+    pub backends: Vec<Vec<String>>,
     pub tx: Sender<u8>,
     /// Level to return to when left-click toggles back from 100 %.
     pub restore: u8,
@@ -26,12 +29,40 @@ impl DimTray {
         }
     }
 
+    fn backend_labels(&self) -> &[String] {
+        let idx = Lang::ALL.iter().position(|l| *l == self.lang).unwrap_or(0);
+        &self.backends[idx]
+    }
+
     fn preset(&self, percent: u8) -> MenuItem<Self> {
         let percent = percent.max(self.min);
         StandardItem {
             label: format!("{percent} %"),
             icon_name: if percent == self.level { "object-select-symbolic".into() } else { String::new() },
             activate: Box::new(move |t: &mut Self| t.set_level(percent.into())),
+            ..Default::default()
+        }
+        .into()
+    }
+
+    fn language_menu(&self) -> MenuItem<Self> {
+        SubMenu {
+            label: self.lang.language().into(),
+            icon_name: "preferences-desktop-locale".into(),
+            submenu: vec![
+                RadioGroup {
+                    selected: Lang::ALL.iter().position(|l| *l == self.lang).unwrap_or(0),
+                    select: Box::new(|t: &mut Self, idx| {
+                        t.lang = Lang::ALL[idx];
+                        t.lang.save();
+                    }),
+                    options: Lang::ALL
+                        .iter()
+                        .map(|l| RadioItem { label: l.native_name().into(), ..Default::default() })
+                        .collect(),
+                }
+                .into(),
+            ],
             ..Default::default()
         }
         .into()
@@ -57,12 +88,8 @@ impl ksni::Tray for DimTray {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: format!("Helligkeit: {} %", self.level),
-            description: format!(
-                "Mausrad: heller/dunkler · Klick: 100 % ↔ {} %\n{}",
-                self.restore,
-                self.backends.join("\n")
-            ),
+            title: self.lang.brightness(self.level),
+            description: format!("{}\n{}", self.lang.hint(self.restore), self.backend_labels().join("\n")),
             ..Default::default()
         }
     }
@@ -89,23 +116,19 @@ impl ksni::Tray for DimTray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let mut items = vec![
-            StandardItem {
-                label: format!("Helligkeit: {} %", self.level),
-                enabled: false,
-                ..Default::default()
-            }
-            .into(),
+            StandardItem { label: self.lang.brightness(self.level), enabled: false, ..Default::default() }.into(),
             MenuItem::Separator,
         ];
         items.extend([100, 75, 50, 25, 0].into_iter().map(|p| self.preset(p)));
         items.push(MenuItem::Separator);
-        items.extend(self.backends.iter().map(|b| {
+        items.extend(self.backend_labels().iter().map(|b| {
             StandardItem { label: b.replace('_', "__"), enabled: false, ..Default::default() }.into()
         }));
         items.push(MenuItem::Separator);
+        items.push(self.language_menu());
         items.push(
             StandardItem {
-                label: "Beenden".into(),
+                label: self.lang.quit().into(),
                 icon_name: "application-exit".into(),
                 activate: Box::new(|_| std::process::exit(0)),
                 ..Default::default()

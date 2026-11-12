@@ -33,6 +33,7 @@ Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
 - 🎨 **Dynamisches Icon**, das den aktuellen Pegel anzeigt, plus Tooltip
 - 📋 **Kontextmenü** mit Presets (100 / 75 / 50 / 25 % / Minimum)
 - ⚡ **Flüssig auch bei schnellem Scrollen** – Zwischenwerte werden verworfen, nur der letzte Wert wird geschrieben
+- 🌐 **Englisch / Deutsch**, umschaltbar im Tray-Menü
 - 🪶 Ein einzelnes Binary, keine GTK/Qt-Abhängigkeit – reines D-Bus ([`ksni`](https://crates.io/crates/ksni))
 
 ## Bedienung
@@ -42,7 +43,11 @@ Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
 | Mausrad ↑       | heller (+5 %)                                  |
 | Mausrad ↓       | dunkler (−5 %)                                 |
 | Linksklick      | 100 % ↔ zuletzt gedimmter Wert                 |
-| Rechtsklick     | Menü: Presets, aktive Backends, Beenden        |
+| Rechtsklick     | Menü: Presets, aktive Backends, Sprache, Beenden |
+
+Die Oberfläche gibt es auf **Englisch** und **Deutsch** – umschaltbar über
+*Sprache* im Tray-Menü (gespeichert in `~/.config/waydimmer/lang`) oder mit
+`--lang de`. Ohne gespeicherte Wahl entscheidet die Locale (`LANG`).
 
 ## Voraussetzungen
 
@@ -97,11 +102,13 @@ Startet waydimmer vor `hyprsunset`, wird bis zu 15 s auf ein Backend gewartet.
 Usage: waydimmer [OPTIONS]
 
 Options:
-  -b, --backend <BACKEND>  Zu verwendende Backends (kommagetrennt)
+  -b, --backend <BACKEND>  Backends to use (comma-separated)
                            [default: auto] [possible values: auto, ddc, backlight, gamma]
-  -s, --step <STEP>        Schrittweite pro Mausrad-Raste in Prozent [default: 5]
-  -m, --min <MIN>          Minimale Helligkeit in Prozent (Default: 0 bei Hardware, 20 bei Gamma)
-  -i, --invert             Scrollrichtung umkehren (falls der Tray-Host andersherum zählt)
+  -s, --step <STEP>        Step per wheel notch in percent [default: 5]
+  -m, --min <MIN>          Minimum brightness in percent (default: 0 for hardware, 20 for gamma)
+  -i, --invert             Invert scroll direction (if the tray host reports it the other way round)
+  -l, --lang <LANG>        UI language (default: choice from the tray menu, else the locale)
+                           [possible values: en, de]
   -h, --help               Print help (see more with '--help')
   -V, --version            Print version
 ```
@@ -129,7 +136,7 @@ sudo usermod -aG i2c $USER        # danach neu einloggen
 ```
 
 Zusätzlich muss **DDC/CI im OSD-Menü des Monitors** aktiviert sein.
-Beim Start meldet waydimmer jeden erkannten Monitor im Log (`DDC: <Modell> …`).
+Beim Start meldet waydimmer jeden erkannten Monitor im Log (`DDC: <model> …`).
 
 ## Fehlerbehebung
 
@@ -137,8 +144,8 @@ Beim Start meldet waydimmer jeden erkannten Monitor im Log (`DDC: <Modell> …`)
 |---------|--------|
 | Kein Icon sichtbar | Hat die Leiste ein Tray-Modul? In waybar `"tray"` zu `modules-right` hinzufügen. |
 | Scrollrichtung vertauscht | Mit `--invert` starten – Tray-Hosts melden die Richtung unterschiedlich. |
-| `Kein Helligkeits-Backend verfügbar` | `hyprsunset` starten oder DDC/CI einrichten (siehe oben). |
-| `DDC/CI: keine Monitore gefunden` | Gruppe `i2c`, Modul `i2c-dev` und DDC/CI-Option im Monitor prüfen. |
+| `no brightness backend available` | `hyprsunset` starten oder DDC/CI einrichten (siehe oben). |
+| `DDC/CI: no monitors found` | Gruppe `i2c`, Modul `i2c-dev` und DDC/CI-Option im Monitor prüfen. |
 | Bildschirm wird nicht ganz dunkel | Gewollt: Gamma stoppt bei 20 %. Mit `--min` anpassen. |
 
 Log der per `make deploy` gestarteten Instanz: `$XDG_RUNTIME_DIR/waydimmer.log`
@@ -160,4 +167,5 @@ Log der per `make deploy` gestarteten Instanz: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/main.rs`    | CLI, Backend-Erkennung, Worker |
 | `src/tray.rs`    | StatusNotifierItem: Scroll, Klick, Menü, Tooltip |
 | `src/backend.rs` | DDC/CI, Backlight (logind), hyprsunset |
+| `src/i18n.rs`    | Übersetzungen (en/de), gespeicherte Sprache |
 | `src/icon.rs`    | Rendering des Sonnen-Icons (ARGB, mit Kantenglättung) |

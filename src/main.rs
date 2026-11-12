@@ -1,46 +1,53 @@
 mod backend;
+mod i18n;
 mod icon;
 mod tray;
 
 use std::sync::mpsc;
+use std::time::Duration;
 
 use anyhow::{Result, bail};
 use clap::{Parser, ValueEnum};
 use ksni::blocking::TrayMethods as _;
 
 use backend::{Backend, Backlight, Ddc, Hyprsunset};
+use i18n::Lang;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 enum Kind {
-    /// Hardware (DDC/CI + Backlight), sonst hyprsunset-Gamma
+    /// Hardware (DDC/CI + backlight), otherwise hyprsunset gamma
     Auto,
-    /// Externe Monitore per DDC/CI (benötigt Zugriff auf /dev/i2c-*)
+    /// External monitors via DDC/CI (needs access to /dev/i2c-*)
     Ddc,
-    /// Interne Panels über /sys/class/backlight + logind
+    /// Internal panels via /sys/class/backlight + logind
     Backlight,
-    /// Software-Dimmung über hyprsunset (alle Ausgänge)
+    /// Software dimming via hyprsunset (all outputs)
     Gamma,
 }
 
-/// Tray-Icon für Wayland/Hyprland: Mausrad dimmt alle Displays.
+/// Tray icon for Wayland/Hyprland: the mouse wheel dims all displays.
 #[derive(Parser, Debug)]
 #[command(version, about)]
 struct Args {
-    /// Zu verwendende Backends (kommagetrennt)
+    /// Backends to use (comma-separated)
     #[arg(short, long, value_enum, value_delimiter = ',', default_value = "auto")]
     backend: Vec<Kind>,
 
-    /// Schrittweite pro Mausrad-Raste in Prozent
+    /// Step per wheel notch in percent
     #[arg(short, long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(1..=50))]
     step: u8,
 
-    /// Minimale Helligkeit in Prozent (Default: 0 bei Hardware, 20 bei Gamma)
+    /// Minimum brightness in percent (default: 0 for hardware, 20 for gamma)
     #[arg(short, long, value_parser = clap::value_parser!(u8).range(0..=100))]
     min: Option<u8>,
 
-    /// Scrollrichtung umkehren (falls der Tray-Host andersherum zählt)
+    /// Invert scroll direction (if the tray host reports it the other way round)
     #[arg(short, long)]
     invert: bool,
+
+    /// UI language (default: choice from the tray menu, else the locale)
+    #[arg(short, long, value_enum)]
+    lang: Option<Lang>,
 }
 
 fn detect(kinds: &[Kind]) -> Vec<Box<dyn Backend>> {
@@ -53,7 +60,7 @@ fn detect(kinds: &[Kind]) -> Vec<Box<dyn Backend>> {
     if want(Kind::Ddc) {
         let ddc = Ddc::detect();
         if ddc.is_empty() {
-            log::info!("DDC/CI: keine Monitore gefunden (Mitglied der Gruppe `i2c`? Modul `i2c-dev` geladen?)");
+            log::info!("DDC/CI: no monitors found (member of group `i2c`? module `i2c-dev` loaded?)");
         }
         out.extend(ddc.into_iter().map(|b| Box::new(b) as _));
     }
@@ -74,19 +81,20 @@ fn main() -> Result<()> {
         if !backends.is_empty() {
             break;
         }
-        log::info!("Noch kein Backend verfügbar, neuer Versuch in 1 s …");
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        log::info!("no backend available yet, retrying in 1 s …");
+        std::thread::sleep(Duration::from_secs(1));
         backends = detect(&args.backend);
     }
     if backends.is_empty() {
-        bail!("Kein Helligkeits-Backend verfügbar (siehe Log oben).");
+        bail!("no brightness backend available (see log above)");
     }
-    let labels: Vec<String> = backends.iter().map(|b| b.label()).collect();
-    let only_gamma = labels.iter().all(|l| l.starts_with("Gamma"));
+
+    let labels = Lang::ALL.map(|l| backends.iter().map(|b| b.label(l)).collect()).to_vec();
+    let only_gamma = backends.iter().all(|b| b.is_software());
     let min = args.min.unwrap_or(if only_gamma { 20 } else { 0 });
 
     let level = backends.iter_mut().find_map(|b| b.get()).unwrap_or(100).max(min);
-    log::info!("Start-Helligkeit: {level} %");
+    log::info!("initial brightness: {level} %");
 
     let (tx, rx) = mpsc::channel::<u8>();
     let tray = tray::DimTray {
@@ -94,6 +102,7 @@ fn main() -> Result<()> {
         step: args.step,
         min,
         invert: args.invert,
+        lang: args.lang.unwrap_or_else(Lang::load),
         backends: labels,
         tx,
         restore: if level < 100 { level } else { 50 },
@@ -111,7 +120,7 @@ fn main() -> Result<()> {
                 log::warn!("{e:#}");
             }
         }
-        log::debug!("Helligkeit gesetzt: {target} %");
+        log::debug!("brightness set: {target} %");
     }
     Ok(())
 }

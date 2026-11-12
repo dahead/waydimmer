@@ -33,6 +33,7 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 - 🎨 **Dynamic icon** showing the current level, plus a tooltip
 - 📋 **Context menu** with presets (100 / 75 / 50 / 25 % / minimum)
 - ⚡ **Smooth even when scrolling fast** – intermediate values are dropped, only the latest one is written
+- 🌐 **English / German**, switchable in the tray menu
 - 🪶 A single binary, no GTK/Qt dependency – pure D-Bus ([`ksni`](https://crates.io/crates/ksni))
 
 ## Usage
@@ -42,9 +43,11 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 | Wheel ↑         | brighter (+5 %)                                |
 | Wheel ↓         | darker (−5 %)                                  |
 | Left click      | 100 % ↔ last dimmed level                      |
-| Right click     | menu: presets, active backends, quit           |
+| Right click     | menu: presets, active backends, language, quit |
 
-The user interface (tooltip, menu, log) is currently in German.
+The interface is available in **English** and **German** – switch it via
+*Language* in the tray menu (the choice is saved in `~/.config/waydimmer/lang`)
+or with `--lang`. Without a saved choice the locale (`LANG`) decides.
 
 ## Requirements
 
@@ -104,6 +107,8 @@ Options:
   -s, --step <STEP>        Step per wheel notch in percent [default: 5]
   -m, --min <MIN>          Minimum brightness in percent (default: 0 for hardware, 20 for gamma)
   -i, --invert             Invert scroll direction (if the tray host reports it the other way round)
+  -l, --lang <LANG>        UI language (default: choice from the tray menu, else the locale)
+                           [possible values: en, de]
   -h, --help               Print help
   -V, --version            Print version
 ```
@@ -139,8 +144,8 @@ On startup waydimmer logs every detected monitor (`DDC: <model> …`).
 |---------|----------|
 | No icon visible | Does your bar have a tray module? In waybar add `"tray"` to `modules-right`. |
 | Scroll direction reversed | Start with `--invert` – tray hosts report the direction differently. |
-| `Kein Helligkeits-Backend verfügbar` (no backend available) | Start `hyprsunset` or set up DDC/CI (see above). |
-| `DDC/CI: keine Monitore gefunden` (no monitors found) | Check the `i2c` group, the `i2c-dev` module and the DDC/CI option on the monitor. |
+| `no brightness backend available` | Start `hyprsunset` or set up DDC/CI (see above). |
+| `DDC/CI: no monitors found` | Check the `i2c` group, the `i2c-dev` module and the DDC/CI option on the monitor. |
 | Screen doesn't get fully dark | Intended: gamma stops at 20 %. Adjust with `--min`. |
 
 Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
@@ -162,4 +167,5 @@ Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/main.rs`    | CLI, backend detection, worker |
 | `src/tray.rs`    | StatusNotifierItem: scroll, click, menu, tooltip |
 | `src/backend.rs` | DDC/CI, backlight (logind), hyprsunset |
+| `src/i18n.rs`    | translations (en/de), saved language |
 | `src/icon.rs`    | rendering of the sun icon (ARGB, anti-aliased) |

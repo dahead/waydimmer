@@ -1,11 +1,11 @@
 # waydimmer – build / install / deploy
 #
 #   make            → release build
-#   make install    → binary nach $(BINDIR) kopieren (Default: ~/.local/bin)
-#   make deploy     → install + laufende Instanz neu starten
-#   make uninstall  → Instanz beenden, Binary entfernen
+#   make install    → copy binary to $(BINDIR) (default: ~/.local/bin)
+#   make deploy     → install + restart the running instance
+#   make uninstall  → stop the instance, remove the binary
 #
-# Systemweit:  sudo make install PREFIX=/usr/local
+# System-wide:  make && sudo make install PREFIX=/usr/local
 
 BIN      := waydimmer
 PREFIX   ?= $(HOME)/.local
@@ -30,27 +30,27 @@ test:
 lint:
 	$(CARGO) clippy --release -- -D warnings
 
-# Als root (sudo make install) nicht neu bauen – sonst gehört target/ root.
+# Don't rebuild as root (sudo make install) – target/ would end up owned by root.
 install: $(if $(filter 0,$(shell id -u)),,build)
-	@test -x $(TARGET) || { echo "✗ $(TARGET) fehlt – zuerst 'make' ausführen"; exit 1; }
+	@test -x $(TARGET) || { echo "✗ $(TARGET) missing – run 'make' first"; exit 1; }
 	install -Dm755 $(TARGET) $(DESTDIR)$(BINDIR)/$(BIN)
-	@echo "→ installiert: $(DESTDIR)$(BINDIR)/$(BIN)"
+	@echo "→ installed: $(DESTDIR)$(BINDIR)/$(BIN)"
 
 deploy: install restart
 
-# Startet losgelöst vom Terminal (setsid). Die Umgebung der Hyprland-Session
-# (WAYLAND_DISPLAY, HYPRLAND_INSTANCE_SIGNATURE, D-Bus) wird von der Shell
-# geerbt, aus der make aufgerufen wird. Log: $(LOG)
+# Starts detached from the terminal (setsid). The Hyprland session environment
+# (WAYLAND_DISPLAY, HYPRLAND_INSTANCE_SIGNATURE, D-Bus) is inherited from the
+# shell make is run from. Log: $(LOG)
 LOG ?= $(or $(XDG_RUNTIME_DIR),/tmp)/$(BIN).log
 
 restart: stop
 	@setsid -f "$(BINDIR)/$(BIN)" $(ARGS) >"$(LOG)" 2>&1 < /dev/null
 	@sleep 1
-	@pgrep -x $(BIN) >/dev/null && echo "→ $(BIN) läuft (PID $$(pgrep -x $(BIN)))" \
-		|| { echo "✗ $(BIN) konnte nicht gestartet werden – manuell starten: $(BINDIR)/$(BIN)"; exit 1; }
+	@pgrep -x $(BIN) >/dev/null && echo "→ $(BIN) running (PID $$(pgrep -x $(BIN)))" \
+		|| { echo "✗ $(BIN) failed to start – see $(LOG) or run $(BINDIR)/$(BIN) manually"; exit 1; }
 
 stop:
-	-@pkill -x $(BIN) && echo "→ alte Instanz beendet" && sleep 0.5 || true
+	-@pkill -x $(BIN) && echo "→ stopped old instance" && sleep 0.5 || true
 
 uninstall: stop
 	rm -f $(DESTDIR)$(BINDIR)/$(BIN)

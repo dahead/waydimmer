@@ -13,12 +13,18 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use ddc_hi::Ddc as _;
 
+use crate::i18n::Lang;
+
 /// VCP feature code for luminance/brightness.
 const VCP_BRIGHTNESS: u8 = 0x10;
 
 pub trait Backend: Send {
     /// Human readable description (shown in tooltip/menu).
-    fn label(&self) -> String;
+    fn label(&self, lang: Lang) -> String;
+    /// True for software dimming (gamma), which needs a safety minimum.
+    fn is_software(&self) -> bool {
+        false
+    }
     /// Current brightness in percent, if it can be read.
     fn get(&mut self) -> Option<u8>;
     /// Set brightness in percent (0..=100).
@@ -59,15 +65,15 @@ impl Ddc {
                     .unwrap_or_else(|| format!("i2c {}", display.info.id));
                 match display.handle.get_vcp_feature(VCP_BRIGHTNESS) {
                     Ok(v) if v.maximum() > 0 => {
-                        log::info!("DDC: {name} (Helligkeit {}/{})", v.value(), v.maximum());
+                        log::info!("DDC: {name} (brightness {}/{})", v.value(), v.maximum());
                         Some(Ddc { display, name, max: v.maximum() })
                     }
                     Ok(_) => {
-                        log::warn!("DDC: {name} meldet Maximum 0, ignoriert");
+                        log::warn!("DDC: {name} reports maximum 0, ignored");
                         None
                     }
                     Err(e) => {
-                        log::warn!("DDC: {name} antwortet nicht: {e}");
+                        log::warn!("DDC: {name} does not respond: {e}");
                         None
                     }
                 }
@@ -77,7 +83,7 @@ impl Ddc {
 }
 
 impl Backend for Ddc {
-    fn label(&self) -> String {
+    fn label(&self, _lang: Lang) -> String {
         format!("DDC/CI: {}", self.name)
     }
 
@@ -126,7 +132,7 @@ impl Backlight {
         let conn = match zbus::blocking::Connection::system() {
             Ok(c) => c,
             Err(e) => {
-                log::warn!("Backlight: keine Verbindung zum System-Bus: {e}");
+                log::warn!("Backlight: cannot connect to the system bus: {e}");
                 return Vec::new();
             }
         };
@@ -150,7 +156,7 @@ fn read_u32(path: &Path) -> Result<u32> {
 }
 
 impl Backend for Backlight {
-    fn label(&self) -> String {
+    fn label(&self, _lang: Lang) -> String {
         format!("Backlight: {}", self.name)
     }
 
@@ -187,7 +193,7 @@ impl Hyprsunset {
                 Some(backend)
             }
             Err(e) => {
-                log::warn!("hyprsunset nicht erreichbar ({e}) – läuft `hyprsunset`?");
+                log::warn!("hyprsunset not reachable ({e}) – is `hyprsunset` running?");
                 None
             }
         }
@@ -207,8 +213,16 @@ impl Hyprsunset {
 }
 
 impl Backend for Hyprsunset {
-    fn label(&self) -> String {
-        "Gamma: hyprsunset (alle Ausgänge)".into()
+    fn label(&self, lang: Lang) -> String {
+        match lang {
+            Lang::En => "Gamma: hyprsunset (all outputs)",
+            Lang::De => "Gamma: hyprsunset (alle Ausgänge)",
+        }
+        .into()
+    }
+
+    fn is_software(&self) -> bool {
+        true
     }
 
     fn get(&mut self) -> Option<u8> {
