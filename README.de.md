@@ -13,6 +13,7 @@ Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
 ![Wayland](https://img.shields.io/badge/Wayland-Hyprland-58e1ff?logo=wayland)
 ![D-Bus](https://img.shields.io/badge/D--Bus-StatusNotifierItem-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey?logo=linux)
+![License](https://img.shields.io/badge/license-MIT-green)
 
 <img src="assets/screenshot.png" alt="waydimmer in der waybar bei 100 %, 50 % und 20 %" width="420">
 
@@ -169,3 +170,7 @@ Log der per `make deploy` gestarteten Instanz: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/backend.rs` | DDC/CI, Backlight (logind), hyprsunset |
 | `src/i18n.rs`    | Übersetzungen (en/de), gespeicherte Sprache |
 | `src/icon.rs`    | Rendering des Sonnen-Icons (ARGB, mit Kantenglättung) |
+
+## Lizenz
+
+Veröffentlicht unter der MIT-Lizenz, © 2026 dahead.

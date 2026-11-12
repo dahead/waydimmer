@@ -6,6 +6,7 @@ rust-version = "1.88"
 description = "Tray icon for Wayland/Hyprland: mouse wheel dims all displays"
 repository = "https://codeberg.org/dahead/waydimmer"
 readme = "README.md"
+license = "MIT"
 
 [dependencies]
 anyhow = "1.0.104"
