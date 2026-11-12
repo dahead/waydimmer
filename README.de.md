@@ -24,17 +24,17 @@ Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
 
 ## Features
 
-- 🖱️ **Mausrad** über dem Icon: heller/dunkler in einstellbaren Schritten
-- 🖥️ **Alle Displays gleichzeitig** – externe Monitore und Laptop-Panel
-- 🔌 **Drei Backends**, automatisch erkannt:
+- **Mausrad** über dem Icon: heller/dunkler in einstellbaren Schritten
+- **Alle Displays gleichzeitig** – externe Monitore und Laptop-Panel
+- **Drei Backends**, automatisch erkannt:
   - **DDC/CI** – echte Hardware-Helligkeit externer Monitore (I²C, VCP `0x10`)
   - **Backlight** – interne Panels über `systemd-logind` (kein root nötig)
   - **Gamma** – Software-Dimmung über [`hyprsunset`](https://github.com/hyprwm/hyprsunset), wenn keine Hardware-Steuerung verfügbar ist
-- 🎨 **Dynamisches Icon**, das den aktuellen Pegel anzeigt, plus Tooltip
-- 📋 **Kontextmenü** mit Presets (100 / 75 / 50 / 25 % / Minimum)
-- ⚡ **Flüssig auch bei schnellem Scrollen** – Zwischenwerte werden verworfen, nur der letzte Wert wird geschrieben
-- 🌐 **Englisch / Deutsch**, umschaltbar im Tray-Menü
-- 🪶 Ein einzelnes Binary, keine GTK/Qt-Abhängigkeit – reines D-Bus ([`ksni`](https://crates.io/crates/ksni))
+- **Dynamisches Icon**, das den aktuellen Pegel anzeigt, plus Tooltip
+- **Kontextmenü** mit Presets (100 / 75 / 50 / 25 % / Minimum)
+- **Flüssig auch bei schnellem Scrollen** – Zwischenwerte werden verworfen, nur der letzte Wert wird geschrieben
+- **Englisch / Deutsch**, umschaltbar im Tray-Menü
+- Ein einzelnes Binary, keine GTK/Qt-Abhängigkeit – reines D-Bus ([`ksni`](https://crates.io/crates/ksni))
 
 ## Bedienung
 

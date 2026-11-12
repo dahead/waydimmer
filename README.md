@@ -24,17 +24,17 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 
 ## Features
 
-- 🖱️ **Mouse wheel** over the icon: brighter/darker in configurable steps
-- 🖥️ **All displays at once** – external monitors and laptop panels
-- 🔌 **Three backends**, detected automatically:
+- **Mouse wheel** over the icon: brighter/darker in configurable steps
+- **All displays at once** – external monitors and laptop panels
+- **Three backends**, detected automatically:
   - **DDC/CI** – real hardware brightness of external monitors (I²C, VCP `0x10`)
   - **Backlight** – internal panels via `systemd-logind` (no root required)
   - **Gamma** – software dimming via [`hyprsunset`](https://github.com/hyprwm/hyprsunset) when no hardware control is available
-- 🎨 **Dynamic icon** showing the current level, plus a tooltip
-- 📋 **Context menu** with presets (100 / 75 / 50 / 25 % / minimum)
-- ⚡ **Smooth even when scrolling fast** – intermediate values are dropped, only the latest one is written
-- 🌐 **English / German**, switchable in the tray menu
-- 🪶 A single binary, no GTK/Qt dependency – pure D-Bus ([`ksni`](https://crates.io/crates/ksni))
+- **Dynamic icon** showing the current level, plus a tooltip
+- **Context menu** with presets (100 / 75 / 50 / 25 % / minimum)
+- **Smooth even when scrolling fast** – intermediate values are dropped, only the latest one is written
+- **English / German**, switchable in the tray menu
+- A single binary, no GTK/Qt dependency – pure D-Bus ([`ksni`](https://crates.io/crates/ksni))
 
 ## Usage
 
