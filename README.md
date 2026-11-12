@@ -1,20 +1,22 @@
 <div align="center">
 
+**English** | [Deutsch](README.de.md)
+
 # ☀️ waydimmer
 
-**Bildschirmhelligkeit per Mausrad – direkt aus dem System-Tray.**
+**Screen brightness on your mouse wheel – right from the system tray.**
 
-Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
-**alle Displays** werden heller oder dunkler.
+A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
+**all displays** get brighter or darker.
 
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?logo=rust)
 ![Wayland](https://img.shields.io/badge/Wayland-Hyprland-58e1ff?logo=wayland)
 ![D-Bus](https://img.shields.io/badge/D--Bus-StatusNotifierItem-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey?logo=linux)
 
-<img src="assets/screenshot.png" alt="waydimmer in der waybar bei 100 %, 50 % und 20 %" width="420">
+<img src="assets/screenshot.png" alt="waydimmer in waybar at 100 %, 50 % and 20 %" width="420">
 
-<sub>Das Icon in der waybar bei 100 %, 50 % und 20 % – die Sonne füllt sich mit der Helligkeit.</sub>
+<sub>The icon in waybar at 100 %, 50 % and 20 % – the sun fills up with the brightness level.</sub>
 
 </div>
 
@@ -22,52 +24,54 @@ Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
 
 ## Features
 
-- 🖱️ **Mausrad** über dem Icon: heller/dunkler in einstellbaren Schritten
-- 🖥️ **Alle Displays gleichzeitig** – externe Monitore und Laptop-Panel
-- 🔌 **Drei Backends**, automatisch erkannt:
-  - **DDC/CI** – echte Hardware-Helligkeit externer Monitore (I²C, VCP `0x10`)
-  - **Backlight** – interne Panels über `systemd-logind` (kein root nötig)
-  - **Gamma** – Software-Dimmung über [`hyprsunset`](https://github.com/hyprwm/hyprsunset), wenn keine Hardware-Steuerung verfügbar ist
-- 🎨 **Dynamisches Icon**, das den aktuellen Pegel anzeigt, plus Tooltip
-- 📋 **Kontextmenü** mit Presets (100 / 75 / 50 / 25 % / Minimum)
-- ⚡ **Flüssig auch bei schnellem Scrollen** – Zwischenwerte werden verworfen, nur der letzte Wert wird geschrieben
-- 🪶 Ein einzelnes Binary, keine GTK/Qt-Abhängigkeit – reines D-Bus ([`ksni`](https://crates.io/crates/ksni))
+- 🖱️ **Mouse wheel** over the icon: brighter/darker in configurable steps
+- 🖥️ **All displays at once** – external monitors and laptop panels
+- 🔌 **Three backends**, detected automatically:
+  - **DDC/CI** – real hardware brightness of external monitors (I²C, VCP `0x10`)
+  - **Backlight** – internal panels via `systemd-logind` (no root required)
+  - **Gamma** – software dimming via [`hyprsunset`](https://github.com/hyprwm/hyprsunset) when no hardware control is available
+- 🎨 **Dynamic icon** showing the current level, plus a tooltip
+- 📋 **Context menu** with presets (100 / 75 / 50 / 25 % / minimum)
+- ⚡ **Smooth even when scrolling fast** – intermediate values are dropped, only the latest one is written
+- 🪶 A single binary, no GTK/Qt dependency – pure D-Bus ([`ksni`](https://crates.io/crates/ksni))
 
-## Bedienung
+## Usage
 
-| Aktion          | Wirkung                                        |
+| Action          | Effect                                         |
 |-----------------|------------------------------------------------|
-| Mausrad ↑       | heller (+5 %)                                  |
-| Mausrad ↓       | dunkler (−5 %)                                 |
-| Linksklick      | 100 % ↔ zuletzt gedimmter Wert                 |
-| Rechtsklick     | Menü: Presets, aktive Backends, Beenden        |
+| Wheel ↑         | brighter (+5 %)                                |
+| Wheel ↓         | darker (−5 %)                                  |
+| Left click      | 100 % ↔ last dimmed level                      |
+| Right click     | menu: presets, active backends, quit           |
 
-## Voraussetzungen
+The user interface (tooltip, menu, log) is currently in German.
 
-- Linux mit einem Wayland-Compositor (getestet mit **Hyprland 0.57**)
-- Eine Leiste mit StatusNotifierItem-Tray, z. B. **waybar** (`"tray"`-Modul)
-- **Rust** ≥ 1.88 (Edition 2024) zum Bauen
-- je nach Backend:
-  - DDC/CI: Kernelmodul `i2c-dev` und Mitgliedschaft in der Gruppe `i2c`
-  - Gamma: laufendes `hyprsunset`
+## Requirements
+
+- Linux with a Wayland compositor (tested with **Hyprland 0.57**)
+- A bar with a StatusNotifierItem tray, e.g. **waybar** (`"tray"` module)
+- **Rust** ≥ 1.88 (edition 2024) to build
+- depending on the backend:
+  - DDC/CI: kernel module `i2c-dev` and membership in the `i2c` group
+  - Gamma: a running `hyprsunset`
 
 ## Installation
 
 ```sh
 git clone https://codeberg.org/dahead/waydimmer.git
 cd waydimmer
-make install        # baut und installiert nach ~/.local/bin/waydimmer
+make install        # builds and installs to ~/.local/bin/waydimmer
 ```
 
-| Target           | Beschreibung                                                     |
+| Target           | Description                                                      |
 |------------------|------------------------------------------------------------------|
-| `make`           | Release-Build                                                    |
-| `make install`   | Installation nach `$(PREFIX)/bin` (Default `~/.local`)           |
-| `make deploy`    | installieren und laufende Instanz neu starten                    |
-| `make uninstall` | Instanz beenden und Binary entfernen                             |
-| `make test` / `make lint` | Tests / Clippy                                          |
+| `make`           | release build                                                    |
+| `make install`   | install to `$(PREFIX)/bin` (default `~/.local`)                  |
+| `make deploy`    | install and restart the running instance                         |
+| `make uninstall` | stop the instance and remove the binary                          |
+| `make test` / `make lint` | tests / clippy                                          |
 
-Systemweit: `make && sudo make install PREFIX=/usr/local`
+System-wide: `make && sudo make install PREFIX=/usr/local`
 
 ### Autostart
 
@@ -75,87 +79,87 @@ Systemweit: `make && sudo make install PREFIX=/usr/local`
 
 ```lua
 hl.on("hyprland.start", function()
-    hl.exec_cmd("hyprsunset")               -- optional, für das Gamma-Backend
+    hl.exec_cmd("hyprsunset")               -- optional, for the gamma backend
     hl.exec_cmd("~/.local/bin/waydimmer")
 end)
 ```
 
-**Ältere Hyprland-Versionen** (`hyprland.conf`):
+**Older Hyprland versions** (`hyprland.conf`):
 
 ```ini
 exec-once = hyprsunset
 exec-once = ~/.local/bin/waydimmer
 ```
 
-Startet waydimmer vor `hyprsunset`, wird bis zu 15 s auf ein Backend gewartet.
+If waydimmer starts before `hyprsunset`, it keeps looking for a backend for up to 15 s.
 
-## Konfiguration
+## Configuration
 
 ```text
 Usage: waydimmer [OPTIONS]
 
 Options:
-  -b, --backend <BACKEND>  Zu verwendende Backends (kommagetrennt)
+  -b, --backend <BACKEND>  Backends to use (comma-separated)
                            [default: auto] [possible values: auto, ddc, backlight, gamma]
-  -s, --step <STEP>        Schrittweite pro Mausrad-Raste in Prozent [default: 5]
-  -m, --min <MIN>          Minimale Helligkeit in Prozent (Default: 0 bei Hardware, 20 bei Gamma)
-  -i, --invert             Scrollrichtung umkehren (falls der Tray-Host andersherum zählt)
-  -h, --help               Print help (see more with '--help')
+  -s, --step <STEP>        Step per wheel notch in percent [default: 5]
+  -m, --min <MIN>          Minimum brightness in percent (default: 0 for hardware, 20 for gamma)
+  -i, --invert             Invert scroll direction (if the tray host reports it the other way round)
+  -h, --help               Print help
   -V, --version            Print version
 ```
 
-Beispiele:
+Examples:
 
 ```sh
-waydimmer --step 10                # größere Schritte
-waydimmer --backend ddc,gamma      # Hardware und Gamma kombinieren (noch dunkler)
-make deploy ARGS="--invert"        # Optionen beim Deploy mitgeben
-RUST_LOG=debug waydimmer           # ausführliches Log
+waydimmer --step 10                # bigger steps
+waydimmer --backend ddc,gamma      # combine hardware and gamma (even darker)
+make deploy ARGS="--invert"        # pass options when deploying
+RUST_LOG=debug waydimmer           # verbose log
 ```
 
-`auto` verwendet alle gefundenen Hardware-Backends (DDC/CI + Backlight) und fällt
-nur dann auf Gamma zurück, wenn keines verfügbar ist.
+`auto` uses every hardware backend it finds (DDC/CI + backlight) and only falls
+back to gamma when none is available.
 
-## DDC/CI einrichten
+## Setting up DDC/CI
 
-Für echte Helligkeitsregelung externer Monitore (statt Gamma):
+For real brightness control of external monitors (instead of gamma):
 
 ```sh
 sudo modprobe i2c-dev
 echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf
-sudo usermod -aG i2c $USER        # danach neu einloggen
+sudo usermod -aG i2c $USER        # log out and back in afterwards
 ```
 
-Zusätzlich muss **DDC/CI im OSD-Menü des Monitors** aktiviert sein.
-Beim Start meldet waydimmer jeden erkannten Monitor im Log (`DDC: <Modell> …`).
+**DDC/CI must also be enabled in the monitor's OSD menu.**
+On startup waydimmer logs every detected monitor (`DDC: <model> …`).
 
-## Fehlerbehebung
+## Troubleshooting
 
-| Problem | Lösung |
-|---------|--------|
-| Kein Icon sichtbar | Hat die Leiste ein Tray-Modul? In waybar `"tray"` zu `modules-right` hinzufügen. |
-| Scrollrichtung vertauscht | Mit `--invert` starten – Tray-Hosts melden die Richtung unterschiedlich. |
-| `Kein Helligkeits-Backend verfügbar` | `hyprsunset` starten oder DDC/CI einrichten (siehe oben). |
-| `DDC/CI: keine Monitore gefunden` | Gruppe `i2c`, Modul `i2c-dev` und DDC/CI-Option im Monitor prüfen. |
-| Bildschirm wird nicht ganz dunkel | Gewollt: Gamma stoppt bei 20 %. Mit `--min` anpassen. |
+| Problem | Solution |
+|---------|----------|
+| No icon visible | Does your bar have a tray module? In waybar add `"tray"` to `modules-right`. |
+| Scroll direction reversed | Start with `--invert` – tray hosts report the direction differently. |
+| `Kein Helligkeits-Backend verfügbar` (no backend available) | Start `hyprsunset` or set up DDC/CI (see above). |
+| `DDC/CI: keine Monitore gefunden` (no monitors found) | Check the `i2c` group, the `i2c-dev` module and the DDC/CI option on the monitor. |
+| Screen doesn't get fully dark | Intended: gamma stops at 20 %. Adjust with `--min`. |
 
-Log der per `make deploy` gestarteten Instanz: `$XDG_RUNTIME_DIR/waydimmer.log`
+Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 
-## Funktionsweise
+## How it works
 
 ```text
- waybar (Tray-Host)
+ waybar (tray host)
    │  D-Bus: org.kde.StatusNotifierItem.Scroll(delta, "vertical")
    ▼
- waydimmer ── Tray (ksni) ── Zielwert ──► Worker-Thread (verwirft Zwischenwerte)
-                                              ├─► DDC/CI     /dev/i2c-*  (VCP 0x10)
-                                              ├─► Backlight  logind SetBrightness
-                                              └─► Gamma      hyprsunset-Socket
+ waydimmer ── tray (ksni) ── target level ──► worker thread (drops intermediate values)
+                                                 ├─► DDC/CI     /dev/i2c-*  (VCP 0x10)
+                                                 ├─► Backlight  logind SetBrightness
+                                                 └─► Gamma      hyprsunset socket
 ```
 
-| Datei | Inhalt |
-|-------|--------|
-| `src/main.rs`    | CLI, Backend-Erkennung, Worker |
-| `src/tray.rs`    | StatusNotifierItem: Scroll, Klick, Menü, Tooltip |
-| `src/backend.rs` | DDC/CI, Backlight (logind), hyprsunset |
-| `src/icon.rs`    | Rendering des Sonnen-Icons (ARGB, mit Kantenglättung) |
+| File | Contents |
+|------|----------|
+| `src/main.rs`    | CLI, backend detection, worker |
+| `src/tray.rs`    | StatusNotifierItem: scroll, click, menu, tooltip |
+| `src/backend.rs` | DDC/CI, backlight (logind), hyprsunset |
+| `src/icon.rs`    | rendering of the sun icon (ARGB, anti-aliased) |
