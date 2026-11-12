@@ -144,7 +144,7 @@ On startup waydimmer logs every detected monitor (`DDC: <model> …`).
 |---------|----------|
 | No icon visible | Does your bar have a tray module? In waybar add `"tray"` to `modules-right`. |
 | Scroll direction reversed | Start with `--invert` – tray hosts report the direction differently. |
-| `no brightness backend available` | Start `hyprsunset` or set up DDC/CI (see above). |
+| `no brightness backend available` | Start `hyprsunset`, or enable DDC/CI: load `i2c-dev`, join group `i2c`, enable DDC/CI in the monitor OSD. |
 | `DDC/CI: no monitors found` | Check the `i2c` group, the `i2c-dev` module and the DDC/CI option on the monitor. |
 | Screen doesn't get fully dark | Intended: gamma stops at 20 %. Adjust with `--min`. |
 
