@@ -1,0 +1,13 @@
+[package]
+name = "waydimmer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.7", features = ["derive"] }
+ddc-hi = "0.4.1"
+env_logger = "0.11.11"
+ksni = { version = "0.3", features = ["blocking"] }
+log = "0.4.35"
+zbus = { version = "5", default-features = false, features = ["blocking-api", "tokio"] }
