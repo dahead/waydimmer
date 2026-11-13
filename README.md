@@ -35,6 +35,7 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 - **Context menu** with presets (100 / 75 / 50 / 25 % / minimum)
 - **Smooth even when scrolling fast** – intermediate values are dropped, only the latest one is written
 - **English / German**, switchable in the tray menu
+- **Single instance** – starting it again (e.g. from wofi/rofi) while it runs exits immediately
 - A single binary, no GTK/Qt dependency – pure D-Bus ([`ksni`](https://crates.io/crates/ksni))
 
 ## Usage
@@ -65,14 +66,15 @@ or with `--lang`. Without a saved choice the locale (`LANG`) decides.
 git clone https://codeberg.org/dahead/waydimmer.git
 cd waydimmer
 make install        # builds and installs to ~/.local/bin/waydimmer
+                    # plus a launcher entry for wofi/rofi/fuzzel
 ```
 
 | Target           | Description                                                      |
 |------------------|------------------------------------------------------------------|
 | `make`           | release build                                                    |
-| `make install`   | install to `$(PREFIX)/bin` (default `~/.local`)                  |
+| `make install`   | install binary to `$(PREFIX)/bin` (default `~/.local`), `.desktop` entry to `$(PREFIX)/share/applications`, icon to `$(PREFIX)/share/icons/hicolor` |
 | `make deploy`    | install and restart the running instance                         |
-| `make uninstall` | stop the instance and remove the binary                          |
+| `make uninstall` | stop the instance and remove binary, `.desktop` entry and icon   |
 | `make test` / `make lint` | tests / clippy                                          |
 
 System-wide: `make && sudo make install PREFIX=/usr/local`

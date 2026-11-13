@@ -71,9 +71,41 @@ fn detect(kinds: &[Kind]) -> Vec<Box<dyn Backend>> {
     out
 }
 
+/// Well-known session-bus name that marks the running instance.
+const BUS_NAME: &str = "org.codeberg.dahead.waydimmer";
+
+/// Claims `BUS_NAME` on the session bus. Returns `None` if another instance
+/// already owns it. The returned connection must stay alive, since the name is
+/// released when it closes (also when the process dies, so no stale locks).
+/// Without a session bus the check is skipped (the tray would fail anyway).
+fn claim_single_instance() -> Option<Option<zbus::blocking::Connection>> {
+    use zbus::fdo::{RequestNameFlags, RequestNameReply};
+    let conn = match zbus::blocking::Connection::session() {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!("session bus unavailable, skipping single-instance check: {e}");
+            return Some(None);
+        }
+    };
+    // zbus reports an occupied name as `Error::NameTaken` rather than `Exists`.
+    match conn.request_name_with_flags(BUS_NAME, RequestNameFlags::DoNotQueue.into()) {
+        Ok(RequestNameReply::Exists) | Err(zbus::Error::NameTaken) => None,
+        Ok(_) => Some(Some(conn)),
+        Err(e) => {
+            log::warn!("could not claim {BUS_NAME}, skipping single-instance check: {e}");
+            Some(Some(conn))
+        }
+    }
+}
+
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args = Args::parse();
+
+    let Some(_instance) = claim_single_instance() else {
+        log::info!("waydimmer is already running, exiting");
+        return Ok(());
+    };
 
     // At login we may start before hyprsunset has created its socket – retry a bit.
     let mut backends = detect(&args.backend);

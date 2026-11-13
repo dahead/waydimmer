@@ -35,6 +35,7 @@ Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
 - **Kontextmenü** mit Presets (100 / 75 / 50 / 25 % / Minimum)
 - **Flüssig auch bei schnellem Scrollen** – Zwischenwerte werden verworfen, nur der letzte Wert wird geschrieben
 - **Englisch / Deutsch**, umschaltbar im Tray-Menü
+- **Nur eine Instanz** – ein erneuter Start (z. B. aus wofi/rofi) beendet sich sofort, wenn waydimmer schon läuft
 - Ein einzelnes Binary, keine GTK/Qt-Abhängigkeit – reines D-Bus ([`ksni`](https://crates.io/crates/ksni))
 
 ## Bedienung
@@ -65,14 +66,15 @@ Die Oberfläche gibt es auf **Englisch** und **Deutsch** – umschaltbar über
 git clone https://codeberg.org/dahead/waydimmer.git
 cd waydimmer
 make install        # baut und installiert nach ~/.local/bin/waydimmer
+                    # plus Starter-Eintrag für wofi/rofi/fuzzel
 ```
 
 | Target           | Beschreibung                                                     |
 |------------------|------------------------------------------------------------------|
 | `make`           | Release-Build                                                    |
-| `make install`   | Installation nach `$(PREFIX)/bin` (Default `~/.local`)           |
+| `make install`   | Binary nach `$(PREFIX)/bin` (Default `~/.local`), `.desktop`-Eintrag nach `$(PREFIX)/share/applications`, Icon nach `$(PREFIX)/share/icons/hicolor` |
 | `make deploy`    | installieren und laufende Instanz neu starten                    |
-| `make uninstall` | Instanz beenden und Binary entfernen                             |
+| `make uninstall` | Instanz beenden, Binary, `.desktop`-Eintrag und Icon entfernen   |
 | `make test` / `make lint` | Tests / Clippy                                          |
 
 Systemweit: `make && sudo make install PREFIX=/usr/local`

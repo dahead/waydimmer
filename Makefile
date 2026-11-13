@@ -1,15 +1,19 @@
 # waydimmer – build / install / deploy
 #
 #   make            → release build
-#   make install    → copy binary to $(BINDIR) (default: ~/.local/bin)
+#   make install    → copy binary to $(BINDIR) (default: ~/.local/bin), plus a
+#                     .desktop entry and icon for launchers (wofi, rofi, fuzzel …)
 #   make deploy     → install + restart the running instance
-#   make uninstall  → stop the instance, remove the binary
+#   make uninstall  → stop the instance, remove binary, .desktop entry and icon
 #
 # System-wide:  make && sudo make install PREFIX=/usr/local
 
 BIN      := waydimmer
 PREFIX   ?= $(HOME)/.local
 BINDIR   ?= $(PREFIX)/bin
+DATADIR  ?= $(PREFIX)/share
+APPDIR   := $(DATADIR)/applications
+ICONDIR  := $(DATADIR)/icons/hicolor/scalable/apps
 CARGO    ?= cargo
 ARGS     ?=
 TARGET   := target/release/$(BIN)
@@ -35,6 +39,12 @@ install: $(if $(filter 0,$(shell id -u)),,build)
 	@test -x $(TARGET) || { echo "✗ $(TARGET) missing – run 'make' first"; exit 1; }
 	install -Dm755 $(TARGET) $(DESTDIR)$(BINDIR)/$(BIN)
 	@echo "→ installed: $(DESTDIR)$(BINDIR)/$(BIN)"
+	@# Absolute Exec path: launchers often don't have ~/.local/bin in their PATH.
+	install -d $(DESTDIR)$(APPDIR)
+	sed 's|^Exec=.*|Exec=$(BINDIR)/$(BIN)|' assets/$(BIN).desktop > $(DESTDIR)$(APPDIR)/$(BIN).desktop
+	chmod 644 $(DESTDIR)$(APPDIR)/$(BIN).desktop
+	install -Dm644 assets/$(BIN).svg $(DESTDIR)$(ICONDIR)/$(BIN).svg
+	@echo "→ launcher entry: $(DESTDIR)$(APPDIR)/$(BIN).desktop"
 
 deploy: install restart
 
@@ -53,7 +63,7 @@ stop:
 	-@pkill -x $(BIN) && echo "→ stopped old instance" && sleep 0.5 || true
 
 uninstall: stop
-	rm -f $(DESTDIR)$(BINDIR)/$(BIN)
+	rm -f $(DESTDIR)$(BINDIR)/$(BIN) $(DESTDIR)$(APPDIR)/$(BIN).desktop $(DESTDIR)$(ICONDIR)/$(BIN).svg
 
 clean:
 	$(CARGO) clean

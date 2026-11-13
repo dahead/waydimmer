@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=waydimmer
+GenericName=Display Dimmer
+GenericName[de]=Bildschirm-Dimmer
+Comment=Tray icon: mouse wheel dims all displays
+Comment[de]=Tray-Icon: Mausrad dimmt alle Bildschirme
+# "make install" replaces this with the absolute path of the installed binary.
+Exec=waydimmer
+Icon=waydimmer
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=brightness;dimmer;display;monitor;backlight;ddc;gamma;Helligkeit;
+StartupNotify=false
