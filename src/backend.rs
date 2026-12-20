@@ -15,9 +15,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use ddc_hi::Ddc as _;
 
 use crate::brightness::{Brightness, Floor};
-use crate::hyprland::Hyprland;
+use crate::hyprland::{Hyprland, MonitorLayout};
 use crate::i18n::Lang;
-use crate::screen::{Caption, Screen, ScreenId};
+use crate::screen::{Caption, Connector, Screen, ScreenId};
 
 /// VCP feature code for luminance/brightness.
 const VCP_BRIGHTNESS: u8 = 0x10;
@@ -27,6 +27,10 @@ pub trait Backend: Send {
     fn id(&self) -> ScreenId;
     /// Human readable description (shown in tooltip/menu).
     fn label(&self, lang: Lang) -> String;
+    /// The connector of the monitor this backend dims, if it is known.
+    fn connector(&self) -> Option<&Connector> {
+        None
+    }
     /// True for software dimming (gamma), which needs a safety minimum.
     fn is_software(&self) -> bool {
         false
@@ -43,7 +47,10 @@ pub struct Outputs {
 }
 
 impl Outputs {
-    pub fn new(backends: Vec<Box<dyn Backend>>) -> Self {
+    /// The backends in the order their screens are numbered: left to right
+    /// as the monitors sit in `layout`, the ones it does not place last.
+    pub fn new(mut backends: Vec<Box<dyn Backend>>, layout: &MonitorLayout) -> Self {
+        backends.sort_by_key(|b| layout.placement(b.connector()));
         Self { backends, applied: HashMap::new() }
     }
 
@@ -161,6 +168,7 @@ impl BackendChoice {
 
 pub struct Ddc {
     id: ScreenId,
+    connector: Option<Connector>,
     display: ddc_hi::Display,
     name: String,
     max: u16,
@@ -168,6 +176,30 @@ pub struct Ddc {
 
 impl Ddc {
     const METHOD: &str = "ddc";
+    /// Where the kernel lists the connectors of all graphics cards.
+    const DRM_CLASS: &str = "/sys/class/drm";
+
+    /// The connector whose I²C bus has the device number `rdev` (the id
+    /// ddc-hi gives a display found on `/dev/i2c-*`). A connector names its
+    /// DDC bus in its `ddc` link, and DisplayPort connectors also hold their
+    /// AUX channel's bus as an `i2c-*` directory.
+    fn connector_of(rdev: &str) -> Option<Connector> {
+        use std::os::unix::fs::MetadataExt;
+        let rdev: u64 = rdev.parse().ok()?;
+        let is_the_bus = |bus: &std::ffi::OsStr| {
+            std::fs::metadata(Path::new("/dev").join(bus)).is_ok_and(|m| m.rdev() == rdev)
+        };
+        std::fs::read_dir(Self::DRM_CLASS).ok()?.flatten().find_map(|entry| {
+            let dir = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // `card1-DP-1`; the card itself (`card1`) has no connector part.
+            let (_, connector) = name.split_once('-')?;
+            let ddc = std::fs::read_link(dir.join("ddc")).ok();
+            let aux = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.file_name());
+            let mut buses = ddc.iter().filter_map(|link| link.file_name().map(ToOwned::to_owned)).chain(aux);
+            buses.any(|bus| bus.to_string_lossy().starts_with("i2c-") && is_the_bus(&bus)).then(|| Connector::new(connector))
+        })
+    }
 
     /// Manufacturer, model and serial number identify a monitor wherever it
     /// is plugged in. Without a serial number, two equal monitors can only be
@@ -197,8 +229,11 @@ impl Ddc {
                     .unwrap_or_else(|| format!("i2c {}", display.info.id));
                 match display.handle.get_vcp_feature(VCP_BRIGHTNESS) {
                     Ok(v) if v.maximum() > 0 => {
-                        log::info!("DDC: {name} (brightness {}/{})", v.value(), v.maximum());
-                        Some(Ddc { id: Self::identify(&display.info), display, name, max: v.maximum() })
+                        let connector = Self::connector_of(&display.info.id);
+                        let on = connector.as_ref().map_or_else(|| "unknown connector".into(), |c| c.to_string());
+                        log::info!("DDC: {name} on {on} (brightness {}/{})", v.value(), v.maximum());
+                        let id = Self::identify(&display.info);
+                        Some(Ddc { id, connector, display, name, max: v.maximum() })
                     }
                     Ok(_) => {
                         log::warn!("DDC: {name} reports maximum 0, ignored");
@@ -217,6 +252,10 @@ impl Ddc {
 impl Backend for Ddc {
     fn id(&self) -> ScreenId {
         self.id.clone()
+    }
+
+    fn connector(&self) -> Option<&Connector> {
+        self.connector.as_ref()
     }
 
     fn label(&self, _lang: Lang) -> String {

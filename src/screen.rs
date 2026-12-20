@@ -33,6 +33,23 @@ impl fmt::Display for ScreenId {
     }
 }
 
+/// The name of the connector a monitor is plugged into, e.g. `DP-1`, as both
+/// the kernel (without its `card1-` prefix) and Hyprland call it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Connector(String);
+
+impl Connector {
+    pub fn new(name: &str) -> Self {
+        Self(name.to_owned())
+    }
+}
+
+impl fmt::Display for Connector {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// Human readable description of a screen in every UI language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caption(Vec<(Lang, String)>);

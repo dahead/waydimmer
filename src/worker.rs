@@ -9,6 +9,7 @@ use std::sync::mpsc::Receiver;
 use crate::backend::{BackendChoice, Outputs};
 use crate::brightness::Floor;
 use crate::dimmer::Dimmer;
+use crate::hyprland::MonitorLayout;
 use crate::state::StateFile;
 use crate::tray::SharedTray;
 
@@ -88,7 +89,7 @@ impl Worker {
     /// dims those from now on and hands them to the tray, which sends back
     /// the dimmer with their levels.
     fn rescan(&mut self) {
-        let found = Outputs::new(self.choice.detect());
+        let found = Outputs::new(self.choice.detect(), &MonitorLayout::current());
         if found.has_same_screens(&self.outputs) {
             log::debug!("monitors changed, the screens to dim did not");
             return;

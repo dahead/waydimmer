@@ -57,7 +57,10 @@ With more than one screen the menu offers two modes:
 - **Sync** (default): one icon. Wheel, click and presets set every screen to
   the same level.
 - **Manual**: one icon per screen, with the screen's number in its lower
-  right corner (the tooltip names the screen). Each icon shows its own
+  right corner (the tooltip names the screen). Under Hyprland, screens are
+  numbered left to right as the monitors sit on the desktop (then top to
+  bottom); screens whose monitor cannot be told, such as laptop panels and
+  gamma, come last. Each icon shows its own
   screen's level, and its wheel, click and presets change only that screen.
   The click on each icon returns to that screen's own dimmed level.
 

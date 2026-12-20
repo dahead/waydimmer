@@ -30,6 +30,7 @@ use schedule::TimeOfDay;
 use settings::SettingsFile;
 use state::StateFile;
 use hotplug::MonitorWatch;
+use hyprland::MonitorLayout;
 use icons::Icons;
 use tray::{SharedTray, TrayState};
 use worker::{Job, Worker};
@@ -113,7 +114,7 @@ fn main() -> Result<()> {
         bail!("no brightness backend available (see log above)");
     }
 
-    let mut outputs = Outputs::new(backends);
+    let mut outputs = Outputs::new(backends, &MonitorLayout::current());
     let floor = outputs.floor(args.min);
 
     let schedule = SettingsFile::locate().and_then(|file| {
