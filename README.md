@@ -34,7 +34,7 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
   - **Gamma** – software dimming via [`hyprsunset`](https://github.com/hyprwm/hyprsunset) when no hardware control is available
 - **Dynamic icon** showing the current level, plus a tooltip
 - **Context menu** with presets (100 / 75 / 50 / 25 % / minimum)
-- **Smooth even when scrolling fast** – intermediate values are dropped, only the latest one is written
+- **No lag when scrolling fast** – only the latest wheel position is written to the screen, values in between are skipped
 - **English / German**, switchable in the tray menu
 - **Autostart** at login, switched on and off in the tray menu (systemd user unit)
 - **Single instance** – starting it again (e.g. from wofi/rofi) while it runs exits immediately
