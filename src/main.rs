@@ -9,17 +9,18 @@ mod screen;
 mod settings;
 mod state;
 mod tray;
+mod worker;
 mod xdg;
 
 use std::sync::mpsc;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use clap::{Parser, ValueEnum};
+use clap::Parser;
 use ksni::blocking::TrayMethods as _;
 
 use autostart::{Autostart, AutostartUnit};
-use backend::{Backend, Backlight, Ddc, Hyprsunset, Outputs};
+use backend::{BackendChoice, Kind, Outputs};
 use brightness::{Floor, Step};
 use dimmer::Dimmer;
 use i18n::Lang;
@@ -27,21 +28,10 @@ use schedule::TimeOfDay;
 use settings::SettingsFile;
 use state::StateFile;
 use tray::DimTray;
+use worker::Worker;
 
 /// How often auto mode checks whether a new time window has begun.
 const SCHEDULE_CHECK: Duration = Duration::from_secs(30);
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
-enum Kind {
-    /// Hardware (DDC/CI + backlight), otherwise hyprsunset gamma
-    Auto,
-    /// External monitors via DDC/CI (needs access to /dev/i2c-*)
-    Ddc,
-    /// Internal panels via /sys/class/backlight + logind
-    Backlight,
-    /// Software dimming via hyprsunset (all outputs)
-    Gamma,
-}
 
 /// Tray icon for Wayland/Hyprland: the mouse wheel dims all displays.
 #[derive(Parser, Debug)]
@@ -66,27 +56,6 @@ struct Args {
     /// UI language (default: choice from the tray menu, else the locale)
     #[arg(short, long, value_enum)]
     lang: Option<Lang>,
-}
-
-fn detect(kinds: &[Kind]) -> Vec<Box<dyn Backend>> {
-    let mut out: Vec<Box<dyn Backend>> = Vec::new();
-    let want = |k| kinds.contains(&Kind::Auto) || kinds.contains(&k);
-
-    if want(Kind::Backlight) {
-        out.extend(Backlight::detect().into_iter().map(|b| Box::new(b) as _));
-    }
-    if want(Kind::Ddc) {
-        let ddc = Ddc::detect();
-        if ddc.is_empty() {
-            log::info!("DDC/CI: no monitors found (member of group `i2c`? module `i2c-dev` loaded?)");
-        }
-        out.extend(ddc.into_iter().map(|b| Box::new(b) as _));
-    }
-    let gamma = kinds.contains(&Kind::Gamma) || (kinds.contains(&Kind::Auto) && out.is_empty());
-    if gamma && let Some(h) = Hyprsunset::detect() {
-        out.push(Box::new(h));
-    }
-    out
 }
 
 /// Well-known session-bus name that marks the running instance.
@@ -126,14 +95,15 @@ fn main() -> Result<()> {
     };
 
     // At login we may start before hyprsunset has created its socket – retry a bit.
-    let mut backends = detect(&args.backend);
+    let choice = BackendChoice::new(args.backend);
+    let mut backends = choice.detect();
     for _ in 0..15 {
         if !backends.is_empty() {
             break;
         }
         log::info!("no backend available yet, retrying in 1 s …");
         std::thread::sleep(Duration::from_secs(1));
-        backends = detect(&args.backend);
+        backends = choice.detect();
     }
     if backends.is_empty() {
         bail!("no brightness backend available (see log above)");
@@ -196,18 +166,6 @@ fn main() -> Result<()> {
         }
     });
 
-    // Worker: DDC writes take tens of milliseconds, so only ever apply the
-    // most recent state and drop the intermediate ones.
-    while let Ok(mut dimmer) = rx.recv() {
-        while let Ok(newer) = rx.try_recv() {
-            dimmer = newer;
-        }
-        outputs.apply(dimmer.levels());
-        if let Some(file) = &state_file
-            && let Err(e) = file.save(&dimmer.saved())
-        {
-            log::warn!("{e:#}");
-        }
-    }
+    Worker::new(outputs, state_file).run(rx);
     Ok(())
 }

@@ -90,6 +90,53 @@ impl Outputs {
     }
 }
 
+/// A kind of brightness backend, as named on the command line.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Kind {
+    /// Hardware (DDC/CI + backlight), otherwise hyprsunset gamma
+    Auto,
+    /// External monitors via DDC/CI (needs access to /dev/i2c-*)
+    Ddc,
+    /// Internal panels via /sys/class/backlight + logind
+    Backlight,
+    /// Software dimming via hyprsunset (all outputs)
+    Gamma,
+}
+
+/// The kinds of backend chosen on the command line.
+pub struct BackendChoice(Vec<Kind>);
+
+impl BackendChoice {
+    pub fn new(kinds: Vec<Kind>) -> Self {
+        Self(kinds)
+    }
+
+    fn wants(&self, kind: Kind) -> bool {
+        self.0.contains(&Kind::Auto) || self.0.contains(&kind)
+    }
+
+    /// The backends of the chosen kinds that answer now. `Auto` falls back to
+    /// gamma only when no hardware backend answers.
+    pub fn detect(&self) -> Vec<Box<dyn Backend>> {
+        let mut out: Vec<Box<dyn Backend>> = Vec::new();
+        if self.wants(Kind::Backlight) {
+            out.extend(Backlight::detect().into_iter().map(|b| Box::new(b) as _));
+        }
+        if self.wants(Kind::Ddc) {
+            let ddc = Ddc::detect();
+            if ddc.is_empty() {
+                log::info!("DDC/CI: no monitors found (member of group `i2c`? module `i2c-dev` loaded?)");
+            }
+            out.extend(ddc.into_iter().map(|b| Box::new(b) as _));
+        }
+        let gamma = self.0.contains(&Kind::Gamma) || (self.0.contains(&Kind::Auto) && out.is_empty());
+        if gamma && let Some(h) = Hyprsunset::detect() {
+            out.push(Box::new(h));
+        }
+        out
+    }
+}
+
 // ---------------------------------------------------------------------------
 // DDC/CI
 // ---------------------------------------------------------------------------

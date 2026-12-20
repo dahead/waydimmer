@@ -239,7 +239,8 @@ Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 
 | File | Contents |
 |------|----------|
-| `src/main.rs`    | CLI, backend detection, worker |
+| `src/main.rs`    | CLI, startup |
+| `src/worker.rs`  | applies the levels to the screens, saves the state |
 | `src/tray.rs`    | StatusNotifierItem: scroll, click, menu, tooltip |
 | `src/dimmer.rs`  | levels per screen, screen choice, auto mode |
 | `src/brightness.rs` | brightness, step and minimum as value types |
@@ -247,7 +248,7 @@ Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/schedule.rs` | time windows of auto mode |
 | `src/settings.rs` | settings file `config.toml` |
 | `src/state.rs`   | state file `state.toml` |
-| `src/backend.rs` | DDC/CI, backlight (logind), hyprsunset |
+| `src/backend.rs` | backend detection; DDC/CI, backlight (logind), hyprsunset |
 | `src/xdg.rs`     | XDG config and state directories |
 | `src/i18n.rs`    | translations (en/de), saved language |
 | `src/autostart.rs` | systemd user unit for starting at login |
