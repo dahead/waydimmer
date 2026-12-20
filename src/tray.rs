@@ -187,10 +187,6 @@ impl ksni::Tray for DimTray {
             items.push(self.screens_menu());
         }
         items.push(MenuItem::Separator);
-        items.extend(self.dimmer.screens().iter().map(|s| {
-            StandardItem { label: escape(&s.describe(self.lang)), enabled: false, ..Default::default() }.into()
-        }));
-        items.push(MenuItem::Separator);
         if self.unit.is_some() {
             items.push(self.autostart_item());
         }
