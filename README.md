@@ -112,7 +112,8 @@ With a valid schedule the menu entry *Auto mode* can be switched on (without
 one it is greyed out as *Auto mode (no schedule)*). While it is
 ticked, every screen is set to a window's brightness when that window begins
 (checked every 30 s), in manual mode too. Any manual
-change (wheel, click, preset) unticks auto mode. The file is read at startup:
+change (wheel, click, preset) unticks auto mode and says so in a desktop
+notification (via the notification daemon, e.g. mako or dunst). The file is read at startup:
 restart waydimmer after editing it. Errors in it are logged and auto mode stays
 greyed out.
 
@@ -242,7 +243,8 @@ On startup waydimmer logs every detected monitor (`DDC: <model> …`).
 | No *Sync*/*Manual* in the menu | They need two screens waydimmer can dim one by one: DDC/CI monitors or backlight panels. Gamma counts as one screen for all outputs. |
 | A monitor switched on later is not listed | Look for `monitor event` in the log. Without one, the monitor sent no hotplug event: restart waydimmer. |
 | *Auto mode (no schedule)* greyed out | No valid schedule in `~/.config/waydimmer/config.toml`; the log names the error. Restart after editing. |
-| Auto mode unticks itself | Intended: any manual change ends auto mode. Tick it again in the menu. |
+| Auto mode unticks itself | Intended: any manual change ends auto mode, and a notification says so. Tick it again in the menu. |
+| No notification when auto mode ends | No notification daemon (mako, dunst, swaync …) is running; the log shows `cannot show notice`. |
 
 Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 
@@ -277,6 +279,7 @@ Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/state.rs`   | state file `state.toml` |
 | `src/backend.rs` | backend detection; DDC/CI, backlight (logind), hyprsunset |
 | `src/xdg.rs`     | XDG config and state directories |
+| `src/notice.rs`  | desktop notifications (`org.freedesktop.Notifications`) |
 | `src/i18n.rs`    | translations (en/de), saved language |
 | `src/autostart.rs` | systemd user unit for starting at login |
 | `src/icon.rs`    | rendering of the sun icon with the screen number (ARGB, anti-aliased) |

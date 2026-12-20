@@ -7,6 +7,7 @@ mod hyprland;
 mod i18n;
 mod icon;
 mod icons;
+mod notice;
 mod schedule;
 mod screen;
 mod settings;
@@ -32,6 +33,7 @@ use state::StateFile;
 use hotplug::MonitorWatch;
 use hyprland::MonitorLayout;
 use icons::Icons;
+use notice::Notifier;
 use tray::{SharedTray, TrayState};
 use worker::{Job, Worker};
 
@@ -160,6 +162,7 @@ fn main() -> Result<()> {
         worker: tx.clone(),
         unit,
         autostart,
+        notifier: Notifier::start(),
     };
     let tray = SharedTray::new(state, outdated_tx);
     let icons = Icons::show(tray.clone())?;

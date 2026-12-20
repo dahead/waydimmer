@@ -6,9 +6,10 @@ use ksni::{Icon, Orientation, ToolTip};
 
 use crate::autostart::{Autostart, AutostartUnit};
 use crate::brightness::{Brightness, Direction, Floor, Step};
-use crate::dimmer::{Dimmer, Mode};
+use crate::dimmer::{AutoModeEnded, Dimmer, Mode};
 use crate::i18n::Lang;
 use crate::icon;
+use crate::notice::Notifier;
 use crate::schedule::{Schedule, TimeOfDay};
 use crate::screen::{Control, Levels, Screen};
 use crate::worker::Job;
@@ -22,8 +23,8 @@ const PRESETS: [Brightness; 5] = [
     Brightness::OFF,
 ];
 
-/// Name of the icon for all screens.
-const APP_NAME: &str = "WayDimmer";
+/// Name of the icon for all screens, and the sender of notices.
+pub const APP_NAME: &str = "WayDimmer";
 
 /// Sizes the icon is rendered in, so hosts can pick a sharp one.
 const ICON_SIZES: [i32; 6] = [16, 22, 24, 32, 48, 64];
@@ -41,6 +42,8 @@ pub struct TrayState {
     /// Systemd user unit for starting at login; `None` if it cannot be managed here.
     pub unit: Option<AutostartUnit>,
     pub autostart: Autostart,
+    /// Tells the user on screen when a change by hand ends auto mode.
+    pub notifier: Notifier,
 }
 
 impl TrayState {
@@ -52,6 +55,14 @@ impl TrayState {
             let _ = self.worker.send(Job::Apply(self.dimmer.clone()));
         }
         result
+    }
+
+    /// A change made by hand; if it ends auto mode, says so on screen, since
+    /// the menu that shows auto mode is closed while the wheel turns.
+    fn by_hand(&mut self, change: impl FnOnce(&mut Dimmer) -> Option<AutoModeEnded>) {
+        if let Some(ended) = self.change(change) {
+            self.notifier.tell(ended.into(), self.lang);
+        }
     }
 
     /// Takes the screens connected now in place of the ones before.
@@ -78,7 +89,7 @@ impl TrayState {
         let up = (delta < 0) != self.invert;
         let direction = if up { Direction::Brighter } else { Direction::Darker };
         let step = self.step;
-        self.change(|d| d.step(control, step, direction));
+        self.by_hand(|d| d.step(control, step, direction));
     }
 
     fn toggle_autostart(&mut self) {
@@ -103,9 +114,7 @@ impl TrayState {
         let level = self.dimmer.floored(level);
         let current = self.dimmer.levels_of(control).map(Levels::level);
         let control = control.clone();
-        choice(&level.to_string(), current == Some(level), move |t| {
-            t.change(|d| d.set(&control, level));
-        })
+        choice(&level.to_string(), current == Some(level), move |t| t.by_hand(|d| d.set(&control, level)))
     }
 
     fn mode_item(&self, control: &Control, mode: Mode) -> MenuItem<DimIcon> {
@@ -276,9 +285,7 @@ impl ksni::Tray for DimIcon {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.tray.act(|t| {
-            t.change(|d| d.toggle_full(&self.control));
-        });
+        self.tray.act(|t| t.by_hand(|d| d.toggle_full(&self.control)));
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {

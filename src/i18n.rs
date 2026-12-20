@@ -109,6 +109,20 @@ impl Lang {
         }
     }
 
+    pub fn auto_mode_off(self) -> &'static str {
+        match self {
+            Lang::En => "Auto mode off",
+            Lang::De => "Automatik aus",
+        }
+    }
+
+    pub fn auto_mode_off_hint(self) -> &'static str {
+        match self {
+            Lang::En => "Brightness changed by hand. Switch auto mode on again in the tray menu.",
+            Lang::De => "Helligkeit von Hand geändert. Die Automatik lässt sich im Tray-Menü wieder einschalten.",
+        }
+    }
+
     pub fn no_schedule(self) -> &'static str {
         match self {
             Lang::En => "Auto mode (no schedule)",
