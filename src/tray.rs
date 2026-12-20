@@ -22,12 +22,6 @@ const PRESETS: [Brightness; 5] = [
     Brightness::OFF,
 ];
 
-/// Icon that marks the chosen or switched-on menu entry. Tray hosts style
-/// their own check boxes and radio dots, and a bar's CSS can hide them (e.g.
-/// waybar with `* { border: none; min-height: 0; }`), so every choice in the
-/// menu carries this icon instead.
-const SELECTED_ICON: &str = "object-select-symbolic";
-
 /// Name of the icon for all screens.
 const APP_NAME: &str = "WayDimmer";
 
@@ -108,12 +102,12 @@ impl TrayState {
         let level = self.dimmer.floored(level);
         let current = self.dimmer.levels_of(control).map(Levels::level);
         let control = control.clone();
-        choice(level.to_string(), current == Some(level), move |t| t.change(|d| d.set(&control, level)))
+        choice(&level.to_string(), current == Some(level), move |t| t.change(|d| d.set(&control, level)))
     }
 
     fn mode_item(&self, control: &Control, mode: Mode) -> MenuItem<DimIcon> {
         let control = control.clone();
-        choice(mode.label(self.lang).into(), mode == self.dimmer.mode(), move |t| {
+        choice(mode.label(self.lang), mode == self.dimmer.mode(), move |t| {
             t.change(|d| d.set_mode(mode, &control));
         })
     }
@@ -121,26 +115,30 @@ impl TrayState {
     /// Switches auto mode, or explains where its schedule goes if there is none.
     fn auto_item(&self) -> MenuItem<DimIcon> {
         match &self.schedule {
-            Some(_) => choice(self.lang.auto_mode().into(), self.dimmer.is_auto(), |t| {
+            Some(_) => switch(self.lang.auto_mode(), self.dimmer.is_auto(), |t| {
                 let Some(schedule) = t.schedule.clone() else { return };
                 t.change(|d| d.toggle_auto(&schedule, TimeOfDay::now()));
             }),
-            None => StandardItem { label: escape(self.lang.no_schedule()), enabled: false, ..Default::default() }.into(),
+            None => StandardItem {
+                label: Mark::Switch { on: false }.label(self.lang.no_schedule()),
+                enabled: false,
+                ..Default::default()
+            }
+            .into(),
         }
     }
 
     fn autostart_item(&self) -> MenuItem<DimIcon> {
-        choice(self.lang.autostart().into(), self.autostart.is_enabled(), Self::toggle_autostart)
+        switch(self.lang.autostart(), self.autostart.is_enabled(), Self::toggle_autostart)
     }
 
     fn language_menu(&self) -> MenuItem<DimIcon> {
         SubMenu {
             label: self.lang.language().into(),
-            icon_name: "preferences-desktop-locale".into(),
             submenu: Lang::ALL
                 .into_iter()
                 .map(|lang| {
-                    choice(lang.native_name().into(), lang == self.lang, move |t| {
+                    choice(lang.native_name(), lang == self.lang, move |t| {
                         t.lang = lang;
                         t.lang.save();
                     })
@@ -151,28 +149,24 @@ impl TrayState {
         .into()
     }
 
+    /// Groups split by separators: the levels, sync or manual (with more than
+    /// one screen), the switches and the language, and quit.
     fn menu(&self, control: &Control) -> Vec<MenuItem<DimIcon>> {
-        let mut items = Vec::new();
-        if let Some(levels) = self.dimmer.levels_of(control) {
-            let header = format!("{} – {}", self.name(control), self.lang.brightness(levels.level()));
-            items.push(StandardItem { label: escape(&header), enabled: false, ..Default::default() }.into());
-            items.push(MenuItem::Separator);
-        }
-        items.extend(PRESETS.into_iter().map(|p| self.preset(control, p)));
-        items.push(MenuItem::Separator);
-        items.push(self.auto_item());
+        let mut items: Vec<MenuItem<DimIcon>> = PRESETS.into_iter().map(|p| self.preset(control, p)).collect();
         if self.dimmer.screens().len() > 1 {
+            items.push(MenuItem::Separator);
             items.extend(Mode::ALL.into_iter().map(|mode| self.mode_item(control, mode)));
         }
         items.push(MenuItem::Separator);
+        items.push(self.auto_item());
         if self.unit.is_some() {
             items.push(self.autostart_item());
         }
         items.push(self.language_menu());
+        items.push(MenuItem::Separator);
         items.push(
             StandardItem {
                 label: self.lang.quit().into(),
-                icon_name: "application-exit".into(),
                 activate: Box::new(|_| std::process::exit(0)),
                 ..Default::default()
             }
@@ -287,15 +281,49 @@ impl ksni::Tray for DimIcon {
     }
 }
 
-/// A menu entry that is either chosen/on or not, marked with [`SELECTED_ICON`].
-fn choice(label: String, selected: bool, act: impl Fn(&mut TrayState) + Send + 'static) -> MenuItem<DimIcon> {
-    StandardItem {
-        label: escape(&label),
-        icon_name: if selected { SELECTED_ICON.into() } else { String::new() },
-        activate: Box::new(move |icon: &mut DimIcon| icon.tray.act(&act)),
-        ..Default::default()
+/// How a menu entry shows its state, written in front of its label. Tray
+/// hosts draw their own check boxes and radio dots, and a bar's CSS can hide
+/// them (e.g. waybar with `* { border: none; min-height: 0; }`).
+#[derive(Copy, Clone)]
+enum Mark {
+    /// One entry of a group, of which exactly one is chosen: ● or ○.
+    Choice { chosen: bool },
+    /// An entry switched on or off by itself: ☑ or ☐.
+    Switch { on: bool },
+}
+
+impl Mark {
+    fn symbol(self) -> char {
+        match self {
+            Mark::Choice { chosen: true } => '●',
+            Mark::Choice { chosen: false } => '○',
+            Mark::Switch { on: true } => '☑',
+            Mark::Switch { on: false } => '☐',
+        }
     }
-    .into()
+
+    fn label(self, text: &str) -> String {
+        escape(&format!("{} {text}", self.symbol()))
+    }
+
+    fn item(self, text: &str, act: impl Fn(&mut TrayState) + Send + 'static) -> MenuItem<DimIcon> {
+        StandardItem {
+            label: self.label(text),
+            activate: Box::new(move |icon: &mut DimIcon| icon.tray.act(&act)),
+            ..Default::default()
+        }
+        .into()
+    }
+}
+
+/// An entry of a group, of which exactly one is chosen.
+fn choice(text: &str, chosen: bool, act: impl Fn(&mut TrayState) + Send + 'static) -> MenuItem<DimIcon> {
+    Mark::Choice { chosen }.item(text, act)
+}
+
+/// An entry switched on or off by itself.
+fn switch(text: &str, on: bool, act: impl Fn(&mut TrayState) + Send + 'static) -> MenuItem<DimIcon> {
+    Mark::Switch { on }.item(text, act)
 }
 
 /// Menu labels treat `_` as a mnemonic marker; doubling it shows it literally.

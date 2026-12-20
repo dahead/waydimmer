@@ -48,7 +48,11 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 | Wheel ↑         | brighter (+5 %)                                |
 | Wheel ↓         | darker (−5 %)                                  |
 | Left click      | 100 % ↔ last dimmed level                      |
-| Right click     | menu: presets, auto mode, sync/manual, autostart, language, quit |
+| Right click     | menu: presets, sync/manual, auto mode, autostart, language, quit |
+
+In the menu, ● and ○ mark the entries of a group of which one is chosen
+(level, sync/manual, language); ☑ and ☐ mark switches (auto mode, start at
+login). The marks are part of the text, so bar CSS cannot hide them.
 
 ### Screens
 
