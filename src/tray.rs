@@ -6,11 +6,11 @@ use ksni::{Icon, Orientation, ToolTip};
 
 use crate::autostart::{Autostart, AutostartUnit};
 use crate::brightness::{Brightness, Direction, Floor, Step};
-use crate::dimmer::Dimmer;
+use crate::dimmer::{Dimmer, Mode};
 use crate::i18n::Lang;
 use crate::icon;
 use crate::schedule::{Schedule, TimeOfDay};
-use crate::screen::{Screen, Target};
+use crate::screen::{Control, Levels, Screen};
 use crate::worker::Job;
 
 /// Levels offered in the menu, besides the floor.
@@ -27,6 +27,9 @@ const PRESETS: [Brightness; 5] = [
 /// waybar with `* { border: none; min-height: 0; }`), so every choice in the
 /// menu carries this icon instead.
 const SELECTED_ICON: &str = "object-select-symbolic";
+
+/// Name of the icon for all screens.
+const APP_NAME: &str = "WayDimmer";
 
 /// Sizes the icon is rendered in, so hosts can pick a sharp one.
 const ICON_SIZES: [i32; 6] = [16, 22, 24, 32, 48, 64];
@@ -71,7 +74,7 @@ impl TrayState {
         self.change(|d| d.follow(&schedule, TimeOfDay::now()));
     }
 
-    fn scroll(&mut self, delta: i32, orientation: Orientation) {
+    fn scroll(&mut self, control: &Control, delta: i32, orientation: Orientation) {
         if orientation != Orientation::Vertical || delta == 0 {
             return;
         }
@@ -80,7 +83,7 @@ impl TrayState {
         let up = (delta < 0) != self.invert;
         let direction = if up { Direction::Brighter } else { Direction::Darker };
         let step = self.step;
-        self.change(|d| d.step(step, direction));
+        self.change(|d| d.step(control, step, direction));
     }
 
     fn toggle_autostart(&mut self) {
@@ -92,33 +95,27 @@ impl TrayState {
         self.autostart = unit.state();
     }
 
-    fn preset(&self, level: Brightness) -> MenuItem<DimIcon> {
-        let level = self.dimmer.floored(level);
-        choice(level.to_string(), level == self.dimmer.level(), move |t| t.change(|d| d.set(level)))
-    }
-
-    /// Every target the tray can control, with its menu label.
-    fn targets(&self) -> Vec<(Target, String)> {
-        std::iter::once((Target::AllScreens, self.lang.all_screens().to_owned()))
-            .chain(self.dimmer.screens().iter().map(|s| (Target::Screen(s.id().clone()), s.describe(self.lang))))
-            .collect()
-    }
-
-    fn screens_menu(&self) -> MenuItem<DimIcon> {
-        SubMenu {
-            label: self.lang.screens().into(),
-            icon_name: "video-display".into(),
-            submenu: self
-                .targets()
-                .into_iter()
-                .map(|(target, label)| {
-                    let selected = target == *self.dimmer.target();
-                    choice(label, selected, move |t| t.change(|d| d.select(target.clone())))
-                })
-                .collect(),
-            ..Default::default()
+    /// What the icon for `control` stands for: the screen's number and
+    /// caption, or the app for all screens.
+    fn name(&self, control: &Control) -> String {
+        match (self.dimmer.number(control), self.dimmer.screen(control)) {
+            (Some(number), Some(screen)) => format!("{} · {}", self.lang.screen(number), screen.caption(self.lang)),
+            _ => APP_NAME.into(),
         }
-        .into()
+    }
+
+    fn preset(&self, control: &Control, level: Brightness) -> MenuItem<DimIcon> {
+        let level = self.dimmer.floored(level);
+        let current = self.dimmer.levels_of(control).map(Levels::level);
+        let control = control.clone();
+        choice(level.to_string(), current == Some(level), move |t| t.change(|d| d.set(&control, level)))
+    }
+
+    fn mode_item(&self, control: &Control, mode: Mode) -> MenuItem<DimIcon> {
+        let control = control.clone();
+        choice(mode.label(self.lang).into(), mode == self.dimmer.mode(), move |t| {
+            t.change(|d| d.set_mode(mode, &control));
+        })
     }
 
     /// Switches auto mode, or explains where its schedule goes if there is none.
@@ -154,16 +151,18 @@ impl TrayState {
         .into()
     }
 
-    fn menu(&self) -> Vec<MenuItem<DimIcon>> {
-        let mut items = vec![
-            StandardItem { label: self.lang.brightness(self.dimmer.level()), enabled: false, ..Default::default() }.into(),
-            MenuItem::Separator,
-        ];
-        items.extend(PRESETS.into_iter().map(|p| self.preset(p)));
+    fn menu(&self, control: &Control) -> Vec<MenuItem<DimIcon>> {
+        let mut items = Vec::new();
+        if let Some(levels) = self.dimmer.levels_of(control) {
+            let header = format!("{} – {}", self.name(control), self.lang.brightness(levels.level()));
+            items.push(StandardItem { label: escape(&header), enabled: false, ..Default::default() }.into());
+            items.push(MenuItem::Separator);
+        }
+        items.extend(PRESETS.into_iter().map(|p| self.preset(control, p)));
         items.push(MenuItem::Separator);
         items.push(self.auto_item());
         if self.dimmer.screens().len() > 1 {
-            items.push(self.screens_menu());
+            items.extend(Mode::ALL.into_iter().map(|mode| self.mode_item(control, mode)));
         }
         items.push(MenuItem::Separator);
         if self.unit.is_some() {
@@ -180,6 +179,25 @@ impl TrayState {
             .into(),
         );
         items
+    }
+
+    fn tool_tip(&self, control: &Control) -> ToolTip {
+        let Some(levels) = self.dimmer.levels_of(control) else { return ToolTip::default() };
+        let hint = self.lang.hint(levels.restore());
+        let description = match self.dimmer.number(control) {
+            // A single screen: its level is the title.
+            Some(_) => hint,
+            // All screens: list them, the levels are equal but the captions are not.
+            None => std::iter::once(hint)
+                .chain(self.dimmer.screens().iter().map(|s| s.caption(self.lang).to_owned()))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        ToolTip {
+            title: format!("{} – {}", self.name(control), self.lang.brightness(levels.level())),
+            description,
+            ..Default::default()
+        }
     }
 }
 
@@ -217,24 +235,28 @@ impl SharedTray {
     }
 }
 
-/// One tray icon.
+/// One tray icon: for all screens in sync mode, for one screen in manual mode.
 pub struct DimIcon {
+    control: Control,
     tray: SharedTray,
 }
 
 impl DimIcon {
-    pub fn new(tray: SharedTray) -> Self {
-        Self { tray }
+    pub fn new(control: Control, tray: SharedTray) -> Self {
+        Self { control, tray }
     }
 }
 
 impl ksni::Tray for DimIcon {
     fn id(&self) -> String {
-        env!("CARGO_PKG_NAME").into()
+        self.control.icon_id()
     }
 
     fn title(&self) -> String {
-        self.tray.read(|t| format!("WayDimmer – {}", t.dimmer.level()))
+        self.tray.read(|t| match t.dimmer.levels_of(&self.control) {
+            Some(levels) => format!("{} – {}", t.name(&self.control), levels.level()),
+            None => t.name(&self.control),
+        })
     }
 
     fn category(&self) -> ksni::Category {
@@ -242,30 +264,26 @@ impl ksni::Tray for DimIcon {
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
-        self.tray.read(|t| icon::render(t.dimmer.level(), &ICON_SIZES))
-    }
-
-    fn tool_tip(&self) -> ToolTip {
-        self.tray.read(|t| ToolTip {
-            title: t.lang.brightness(t.dimmer.level()),
-            description: std::iter::once(t.lang.hint(t.dimmer.restore_level()))
-                .chain(t.dimmer.screens().iter().map(|s| s.describe(t.lang)))
-                .collect::<Vec<_>>()
-                .join("\n"),
-            ..Default::default()
+        self.tray.read(|t| {
+            let Some(levels) = t.dimmer.levels_of(&self.control) else { return Vec::new() };
+            icon::render(levels.level(), t.dimmer.number(&self.control), &ICON_SIZES)
         })
     }
 
+    fn tool_tip(&self) -> ToolTip {
+        self.tray.read(|t| t.tool_tip(&self.control))
+    }
+
     fn scroll(&mut self, delta: i32, orientation: Orientation) {
-        self.tray.act(|t| t.scroll(delta, orientation));
+        self.tray.act(|t| t.scroll(&self.control, delta, orientation));
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.tray.act(|t| t.change(Dimmer::toggle_full));
+        self.tray.act(|t| t.change(|d| d.toggle_full(&self.control)));
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        self.tray.read(TrayState::menu)
+        self.tray.read(|t| t.menu(&self.control))
     }
 }
 

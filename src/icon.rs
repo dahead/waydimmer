@@ -1,18 +1,81 @@
 //! Renders the tray icon: a sun whose disc fills from the bottom with the
-//! current brightness level. Drawn with 4×4 supersampling for anti-aliasing.
+//! current brightness level, and in manual mode the screen's number in the
+//! lower right corner. Drawn with 4×4 supersampling for anti-aliasing.
 
 use ksni::Icon;
 
 use crate::brightness::Brightness;
+use crate::screen::ScreenNumber;
 
 const SUN: [u8; 3] = [0xF5, 0xB7, 0x2E];
 const DIM: [u8; 3] = [0x80, 0x80, 0x80];
+const BADGE: [u8; 3] = [0x20, 0x20, 0x20];
+const DIGIT: [u8; 3] = [0xFF, 0xFF, 0xFF];
 
-pub fn render(level: Brightness, sizes: &[i32]) -> Vec<Icon> {
-    sizes.iter().map(|&s| render_one(level, s)).collect()
+/// The digits 0–9 in a 3×5 pixel font, one row per entry, the top row first
+/// and the left column in the highest of the three bits.
+const GLYPHS: [[u8; 5]; 10] = [
+    [0b111, 0b101, 0b101, 0b101, 0b111],
+    [0b010, 0b110, 0b010, 0b010, 0b111],
+    [0b111, 0b001, 0b111, 0b100, 0b111],
+    [0b111, 0b001, 0b111, 0b001, 0b111],
+    [0b101, 0b101, 0b111, 0b001, 0b001],
+    [0b111, 0b100, 0b111, 0b001, 0b111],
+    [0b111, 0b100, 0b111, 0b101, 0b111],
+    [0b111, 0b001, 0b001, 0b010, 0b010],
+    [0b111, 0b101, 0b111, 0b101, 0b111],
+    [0b111, 0b101, 0b111, 0b001, 0b111],
+];
+
+/// A box in the lower right corner with a digit in it, one glyph pixel of
+/// margin around the 3×5 glyph.
+struct Badge {
+    glyph: [u8; 5],
+    /// Side of one glyph pixel, in icon pixels.
+    cell: f32,
+    /// Upper left corner of the box, in icon pixels.
+    left: f32,
+    top: f32,
 }
 
-fn render_one(level: Brightness, size: i32) -> Icon {
+impl Badge {
+    const COLUMNS: u8 = 5;
+    const ROWS: u8 = 7;
+    /// Height of the box as a share of the icon's.
+    const HEIGHT: f32 = 0.625;
+
+    fn new(digit: u8, size: f32) -> Self {
+        // Whole pixels per glyph pixel keep the digit sharp at small sizes.
+        let cell = (size * Self::HEIGHT / f32::from(Self::ROWS)).round().max(1.0);
+        Self {
+            glyph: GLYPHS[usize::from(digit)],
+            cell,
+            left: size - cell * f32::from(Self::COLUMNS),
+            top: size - cell * f32::from(Self::ROWS),
+        }
+    }
+
+    /// The colour at `(x, y)` in icon pixels from the upper left corner;
+    /// `None` outside the box.
+    fn sample(&self, x: f32, y: f32) -> Option<[u8; 3]> {
+        if x < self.left || y < self.top {
+            return None;
+        }
+        let column = ((x - self.left) / self.cell) as i32 - 1;
+        let row = ((y - self.top) / self.cell) as i32 - 1;
+        let lit = (0..3).contains(&column)
+            && (0..5).contains(&row)
+            && self.glyph[row as usize] & (0b100 >> column) != 0;
+        Some(if lit { DIGIT } else { BADGE })
+    }
+}
+
+/// The icon at `level` in every size, with `number` in its corner if given.
+pub fn render(level: Brightness, number: Option<ScreenNumber>, sizes: &[i32]) -> Vec<Icon> {
+    sizes.iter().map(|&s| render_one(level, number, s)).collect()
+}
+
+fn render_one(level: Brightness, number: Option<ScreenNumber>, size: i32) -> Icon {
     const SS: i32 = 4;
     let n = size as f32;
     let c = n / 2.0;
@@ -26,6 +89,7 @@ fn render_one(level: Brightness, size: i32) -> Icon {
     let fill_y = c + disc_r - 2.0 * disc_r * frac;
     // Number of lit rays grows with brightness (at least 2 so the shape reads as a sun).
     let lit_rays = ((frac * 8.0).round() as usize).max(2);
+    let badge = number.and_then(ScreenNumber::digit).map(|d| Badge::new(d, n));
 
     let mut data = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
@@ -35,7 +99,9 @@ fn render_one(level: Brightness, size: i32) -> Icon {
                 for sx in 0..SS {
                     let x = px as f32 + (sx as f32 + 0.5) / SS as f32 - c;
                     let y = py as f32 + (sy as f32 + 0.5) / SS as f32 - c;
-                    if let Some(col) = sample(x, y, c, disc_r, ring_w, ray_in, ray_out, ray_w, fill_y, lit_rays) {
+                    let on_badge = badge.as_ref().and_then(|b| b.sample(x + c, y + c));
+                    let sun = || sample(x, y, c, disc_r, ring_w, ray_in, ray_out, ray_w, fill_y, lit_rays);
+                    if let Some(col) = on_badge.or_else(sun) {
                         a_sum += 1.0;
                         for i in 0..3 {
                             rgb_sum[i] += f32::from(col[i]);

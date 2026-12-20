@@ -1,5 +1,6 @@
 //! The state file, `$XDG_STATE_HOME/waydimmer/state.toml`: what the tray
-//! restores after a restart (levels, controlled screens, auto mode).
+//! restores after a restart (levels of every screen seen, sync or manual
+//! mode, auto mode).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -8,50 +9,74 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::brightness::Brightness;
-use crate::dimmer::{AutoMode, SavedState};
-use crate::screen::{ScreenId, Target};
+use crate::dimmer::{AutoMode, Mode, SavedState};
+use crate::screen::{Levels, ScreenId};
 use crate::xdg;
 
+/// The file's layout. Files of older versions lack `mode` and `restores`
+/// (and carry `target` and `restore`, which are ignored); they load in sync
+/// mode, with each screen returning to its own level.
 #[derive(Serialize, Deserialize)]
 struct FileContents {
-    target: SavedTarget,
+    #[serde(default)]
+    mode: SavedMode,
     auto: bool,
-    restore: u8,
     levels: BTreeMap<String, u8>,
+    #[serde(default)]
+    restores: BTreeMap<String, u8>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
-enum SavedTarget {
-    AllScreens,
-    Screen(String),
+enum SavedMode {
+    #[default]
+    Sync,
+    Manual,
+}
+
+impl SavedMode {
+    fn from_mode(mode: Mode) -> Self {
+        match mode {
+            Mode::Sync => SavedMode::Sync,
+            Mode::Manual => SavedMode::Manual,
+        }
+    }
+
+    fn into_mode(self) -> Mode {
+        match self {
+            SavedMode::Sync => Mode::Sync,
+            SavedMode::Manual => Mode::Manual,
+        }
+    }
 }
 
 impl FileContents {
     fn from_state(state: &SavedState) -> Self {
+        let text = |id: &ScreenId| id.as_saved().to_owned();
         Self {
-            target: match &state.target {
-                Target::AllScreens => SavedTarget::AllScreens,
-                Target::Screen(id) => SavedTarget::Screen(id.as_saved().into()),
-            },
+            mode: SavedMode::from_mode(state.mode),
             auto: state.auto.is_on(),
-            restore: state.restore.percent(),
-            levels: state.levels.iter().map(|(id, level)| (id.as_saved().into(), level.percent())).collect(),
+            levels: state.screens.iter().map(|(id, l)| (text(id), l.level().percent())).collect(),
+            restores: state.screens.iter().map(|(id, l)| (text(id), l.restore().percent())).collect(),
         }
     }
 
     fn into_state(self) -> Result<SavedState> {
+        let restores = self.restores;
         Ok(SavedState {
-            target: match self.target {
-                SavedTarget::AllScreens => Target::AllScreens,
-                SavedTarget::Screen(id) => Target::Screen(ScreenId::from_saved(id)),
-            },
+            mode: self.mode.into_mode(),
             auto: if self.auto { AutoMode::switched_on() } else { AutoMode::Off },
-            restore: Brightness::new(self.restore)?,
-            levels: self
+            screens: self
                 .levels
                 .into_iter()
-                .map(|(id, level)| Ok((ScreenId::from_saved(id), Brightness::new(level)?)))
+                .map(|(id, level)| {
+                    let level = Brightness::new(level)?;
+                    let levels = match restores.get(&id) {
+                        Some(&restore) => Levels::new(level, Brightness::new(restore)?),
+                        None => Levels::found_at(level),
+                    };
+                    Ok((ScreenId::from_saved(id), levels))
+                })
                 .collect::<Result<_>>()?,
         })
     }
@@ -73,8 +98,7 @@ impl StateFile {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e).with_context(|| format!("cannot read {}", self.path.display())),
         };
-        let contents: FileContents = toml::from_str(&text).with_context(|| self.path.display().to_string())?;
-        contents.into_state().map(Some).with_context(|| self.path.display().to_string())
+        parse(&text).map(Some).with_context(|| self.path.display().to_string())
     }
 
     /// Writes to a temporary file first, so a crash never leaves half a file.
@@ -90,26 +114,36 @@ impl StateFile {
     }
 }
 
+fn parse(text: &str) -> Result<SavedState> {
+    toml::from_str::<FileContents>(text)?.into_state()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn state_roundtrips_through_the_file_format() {
-        for target in [Target::AllScreens, Target::Screen(ScreenId::new("ddc", "DEL-U2720Q-1"))] {
+        for mode in Mode::ALL {
             let state = SavedState {
-                target,
+                mode,
                 auto: AutoMode::switched_on(),
-                restore: Brightness::constant(35),
-                levels: [
-                    (ScreenId::new("ddc", "DEL-U2720Q-1"), Brightness::constant(60)),
-                    (ScreenId::new("gamma", "hyprsunset"), Brightness::FULL),
+                screens: [
+                    (ScreenId::new("ddc", "DEL-U2720Q-1"), Levels::new(Brightness::constant(60), Brightness::constant(35))),
+                    (ScreenId::new("gamma", "hyprsunset"), Levels::found_at(Brightness::FULL)),
                 ]
                 .into(),
             };
             let text = toml::to_string(&FileContents::from_state(&state)).unwrap();
-            let back = toml::from_str::<FileContents>(&text).unwrap().into_state().unwrap();
-            assert_eq!(back, state, "{text}");
+            assert_eq!(parse(&text).unwrap(), state, "{text}");
         }
+    }
+
+    #[test]
+    fn a_file_of_an_older_version_loads_in_sync_mode() {
+        let text = "auto = false\nrestore = 40\n\n[target]\nscreen = \"ddc:a\"\n\n[levels]\n\"ddc:a\" = 30\n";
+        let state = parse(text).unwrap();
+        assert_eq!(state.mode, Mode::Sync);
+        assert_eq!(state.screens[&ScreenId::new("ddc", "a")], Levels::found_at(Brightness::constant(30)));
     }
 }

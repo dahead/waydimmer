@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use clap::ValueEnum;
 
 use crate::brightness::Brightness;
+use crate::screen::ScreenNumber;
 use crate::xdg;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
@@ -94,17 +95,10 @@ impl Lang {
         }
     }
 
-    pub fn screens(self) -> &'static str {
+    pub fn screen(self, number: ScreenNumber) -> String {
         match self {
-            Lang::En => "Screens",
-            Lang::De => "Bildschirme",
-        }
-    }
-
-    pub fn all_screens(self) -> &'static str {
-        match self {
-            Lang::En => "All screens",
-            Lang::De => "Alle Bildschirme",
+            Lang::En => format!("Screen {number}"),
+            Lang::De => format!("Bildschirm {number}"),
         }
     }
 

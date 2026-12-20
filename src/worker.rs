@@ -76,7 +76,7 @@ impl Worker {
     }
 
     fn apply(&mut self, dimmer: &Dimmer) {
-        self.outputs.apply(dimmer.levels());
+        self.outputs.apply(dimmer.screen_levels());
         if let Some(file) = &self.state_file
             && let Err(e) = file.save(&dimmer.saved())
         {

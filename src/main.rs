@@ -139,7 +139,6 @@ fn main() -> Result<()> {
     if let Some(schedule) = &schedule {
         dimmer.follow(schedule, TimeOfDay::now());
     }
-    log::info!("initial brightness: {}", dimmer.level());
 
     let unit = AutostartUnit::for_this_process()
         .inspect_err(|e| log::warn!("autostart unavailable: {e:#}"))
@@ -161,7 +160,7 @@ fn main() -> Result<()> {
         autostart,
     };
     let tray = SharedTray::new(state, outdated_tx);
-    let icons = Icons::show(&tray)?;
+    let icons = Icons::show(tray.clone())?;
     std::thread::spawn(move || icons.run(outdated_rx));
     let schedule_tray = tray.clone();
     std::thread::spawn(move || {

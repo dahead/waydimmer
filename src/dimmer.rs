@@ -1,15 +1,13 @@
-//! The tray's dimming state: every screen's level, which screens a change
-//! applies to, and whether the time schedule is in charge.
+//! The tray's dimming state: every screen's levels, whether the screens are
+//! dimmed together or one by one, and whether the time schedule is in charge.
 
 use std::collections::HashMap;
 use std::fmt;
 
 use crate::brightness::{Brightness, Direction, Floor, Step};
+use crate::i18n::Lang;
 use crate::schedule::{Schedule, TimeOfDay, TimeWindow};
-use crate::screen::{Screen, ScreenId, Target};
-
-/// Level the left click returns to from full brightness when nothing was dimmed yet.
-const DEFAULT_RESTORE: Brightness = Brightness::constant(50);
+use crate::screen::{Control, Levels, Screen, ScreenId, ScreenNumber};
 
 /// Whether the time schedule sets the brightness.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -39,13 +37,51 @@ impl AutoMode {
     }
 }
 
+/// Whether the screens are dimmed together or one by one.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// One icon dims every screen, all at the same level.
+    Sync,
+    /// Every screen has an icon of its own and its own level.
+    Manual,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 2] = [Mode::Sync, Mode::Manual];
+
+    /// Whether a change through the icon for `control` reaches `screen`. In
+    /// sync mode every change reaches every screen, which keeps them equal.
+    fn reaches(self, control: &Control, screen: &Screen) -> bool {
+        match self {
+            Mode::Sync => true,
+            Mode::Manual => control.includes(screen),
+        }
+    }
+
+    /// The icons the tray shows.
+    fn controls(self, screens: &[Screen]) -> Vec<Control> {
+        match self {
+            Mode::Sync => vec![Control::AllScreens],
+            Mode::Manual => screens.iter().map(|s| Control::Screen(s.id().clone())).collect(),
+        }
+    }
+
+    pub fn label(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Mode::Sync, _) => "Sync",
+            (Mode::Manual, Lang::En) => "Manual",
+            (Mode::Manual, Lang::De) => "Manuell",
+        }
+    }
+}
+
 /// What survives a restart.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedState {
-    pub target: Target,
+    pub mode: Mode,
     pub auto: AutoMode,
-    pub restore: Brightness,
-    pub levels: HashMap<ScreenId, Brightness>,
+    /// Every screen seen so far, connected now or not.
+    pub screens: HashMap<ScreenId, Levels>,
 }
 
 /// No screen could be dimmed.
@@ -61,70 +97,69 @@ impl fmt::Display for NoScreens {
 impl std::error::Error for NoScreens {}
 
 /// Invariants: there is at least one screen, every level is at or above the
-/// floor, a single-screen target names one of the screens, and while all
-/// screens are the target they share one level.
+/// floor, and in sync mode all screens have the same levels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dimmer {
     screens: Vec<Screen>,
-    /// Last level of each screen that is not connected now, for when it returns.
-    departed: HashMap<ScreenId, Brightness>,
-    target: Target,
+    /// Levels of each screen that is not connected now, for when it returns.
+    departed: HashMap<ScreenId, Levels>,
+    mode: Mode,
     floor: Floor,
-    /// Level the left click returns to from full brightness.
-    restore: Brightness,
     auto: AutoMode,
 }
 
 impl Dimmer {
-    /// Dimmer for `screens` at their current levels, with the levels, target,
-    /// auto mode and click level of the last run where they still apply.
+    /// Dimmer for `screens` at their current levels, with the levels, mode
+    /// and auto mode of the last run where they still apply. In sync mode
+    /// all screens take the levels of the first one.
     pub fn new(mut screens: Vec<Screen>, floor: Floor, saved: Option<SavedState>) -> Result<Self, NoScreens> {
-        let first = screens.first().ok_or(NoScreens)?.level();
-        let restore = if first < Brightness::FULL { first } else { DEFAULT_RESTORE };
+        if screens.is_empty() {
+            return Err(NoScreens);
+        }
         let mut dimmer = match saved {
             Some(mut saved) => {
                 for screen in &mut screens {
-                    if let Some(level) = saved.levels.remove(screen.id()) {
-                        screen.set(level);
+                    if let Some(levels) = saved.screens.remove(screen.id()) {
+                        screen.set(levels);
                     }
                 }
-                let target = match saved.target {
-                    Target::Screen(id) if !screens.iter().any(|s| *s.id() == id) => Target::AllScreens,
-                    target => target,
-                };
-                Self { screens, departed: saved.levels, target, floor, restore: saved.restore, auto: saved.auto }
+                Self { screens, departed: saved.screens, mode: saved.mode, floor, auto: saved.auto }
             }
-            None => Self {
-                screens,
-                departed: HashMap::new(),
-                target: Target::AllScreens,
-                floor,
-                restore,
-                auto: AutoMode::Off,
-            },
+            None => Self { screens, departed: HashMap::new(), mode: Mode::Sync, floor, auto: AutoMode::Off },
         };
-        for screen in &mut dimmer.screens {
-            screen.set(floor.lift(screen.level()));
-        }
-        dimmer.sync(dimmer.level());
+        dimmer.lift_all();
+        dimmer.sync_to(dimmer.screens[0].levels());
         Ok(dimmer)
     }
 
-    /// The level of the targeted screens.
-    pub fn level(&self) -> Brightness {
-        self.screens.iter().find(|s| self.target.includes(s)).expect("the target names a screen").level()
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// The icons the tray shows: one for all screens, or one per screen.
+    pub fn controls(&self) -> Vec<Control> {
+        self.mode.controls(&self.screens)
+    }
+
+    /// The number shown on the icon for `control`.
+    pub fn number(&self, control: &Control) -> Option<ScreenNumber> {
+        control.number(&self.screens)
+    }
+
+    /// The single screen `control` stands for; `None` for all screens or a
+    /// screen that is gone.
+    pub fn screen(&self, control: &Control) -> Option<&Screen> {
+        self.screens.get(self.number(control)?.index())
+    }
+
+    /// The levels of the screens `control` reaches; `None` if it reaches
+    /// none, as the icon of a screen that is gone.
+    pub fn levels_of(&self, control: &Control) -> Option<Levels> {
+        self.reached(control).next().map(Screen::levels)
     }
 
     pub fn screens(&self) -> &[Screen] {
         &self.screens
-    }
-
-    pub fn target(&self) -> &Target {
-        &self.target
-    }
-
-    pub fn restore_level(&self) -> Brightness {
-        self.restore
     }
 
     pub fn is_auto(&self) -> bool {
@@ -136,42 +171,26 @@ impl Dimmer {
         self.floor.lift(level)
     }
 
-    /// A level chosen by hand for the targeted screens; ends auto mode.
-    pub fn set(&mut self, level: Brightness) {
-        self.auto = AutoMode::Off;
-        let level = self.floor.lift(level);
-        for screen in self.screens.iter_mut().filter(|s| self.target.includes(s)) {
-            screen.set(level);
-        }
+    /// A level chosen by hand for the screens `control` reaches; ends auto mode.
+    pub fn set(&mut self, control: &Control, level: Brightness) {
+        self.change(control, |levels| levels.at(level));
     }
 
-    pub fn step(&mut self, step: Step, direction: Direction) {
-        self.set(self.level().stepped(step, direction));
+    pub fn step(&mut self, control: &Control, step: Step, direction: Direction) {
+        self.change(control, |levels| levels.at(levels.level().stepped(step, direction)));
     }
 
     /// Full brightness, or back to the level dimmed to before.
-    pub fn toggle_full(&mut self) {
-        let level = self.level();
-        if level < Brightness::FULL {
-            self.restore = level;
-            self.set(Brightness::FULL);
-        } else {
-            self.set(self.restore);
-        }
+    pub fn toggle_full(&mut self, control: &Control) {
+        self.change(control, Levels::toggled_full);
     }
 
-    /// Changes which screens the wheel, click and presets act on. Choosing
-    /// all screens brings them to the level of the screen chosen before.
-    pub fn select(&mut self, target: Target) {
-        if let Target::Screen(id) = &target
-            && !self.screens.iter().any(|s| s.id() == id)
-        {
-            log::warn!("cannot select unknown screen {id}");
-            return;
-        }
-        let level = self.level();
-        self.target = target;
-        self.sync(level);
+    /// Switches between sync and manual mode. Going to sync mode brings all
+    /// screens to the levels of the screen whose icon was used.
+    pub fn set_mode(&mut self, mode: Mode, from: &Control) {
+        let levels = self.levels_of(from).unwrap_or_else(|| self.screens[0].levels());
+        self.mode = mode;
+        self.sync_to(levels);
     }
 
     pub fn toggle_auto(&mut self, schedule: &Schedule, now: TimeOfDay) {
@@ -197,76 +216,86 @@ impl Dimmer {
             log::info!("auto mode: {window}");
             let level = self.floor.lift(window.brightness());
             for screen in &mut self.screens {
-                screen.set(level);
+                screen.set(screen.levels().at(level));
             }
         }
     }
 
     /// Takes the screens connected now in place of the ones before. A screen
-    /// that was there keeps its level; one that returns gets the level it
-    /// had when it went away, or the one auto mode has set. While all
-    /// screens are the target, newcomers join their level. If the chosen
-    /// screen went away, all screens become the target, at the level of the
-    /// first one left.
+    /// that was there keeps its levels; one that returns gets the levels it
+    /// had when it went away, and in auto mode the level the schedule set.
+    /// In sync mode, newcomers join the levels of the others.
     pub fn replace_screens(&mut self, mut found: Vec<Screen>, floor: Floor) -> Result<(), NoScreens> {
         if found.is_empty() {
             return Err(NoScreens);
         }
-        let shared = self.level();
-        let mut before: HashMap<ScreenId, Brightness> =
-            self.screens.drain(..).map(|s| (s.id().clone(), s.level())).collect();
+        let shared = self.screens[0].levels();
+        let mut before: HashMap<ScreenId, Levels> =
+            self.screens.drain(..).map(|s| (s.id().clone(), s.levels())).collect();
         for screen in &mut found {
-            let id = screen.id();
-            let known = before.remove(id).or_else(|| self.auto.scheduled()).or_else(|| self.departed.remove(id));
-            if let Some(level) = known {
-                screen.set(level);
-            }
-            self.departed.remove(screen.id());
+            let id = screen.id().clone();
+            let levels = match before.remove(&id) {
+                Some(levels) => levels,
+                None => {
+                    let levels = self.departed.remove(&id).unwrap_or(screen.levels());
+                    self.auto.scheduled().map_or(levels, |level| levels.at(level))
+                }
+            };
+            screen.set(levels);
         }
         self.departed.extend(before);
         self.screens = found;
         self.floor = floor;
-        for screen in &mut self.screens {
-            screen.set(floor.lift(screen.level()));
-        }
-        match &self.target {
-            Target::Screen(id) if !self.screens.iter().any(|s| s.id() == id) => {
-                log::info!("the chosen screen {id} is gone, controlling all screens");
-                self.target = Target::AllScreens;
-                self.sync(self.screens[0].level());
-            }
-            _ => self.sync(floor.lift(shared)),
-        }
+        self.lift_all();
+        self.sync_to(shared.lifted(floor));
         Ok(())
     }
 
     /// Every screen with the level it should have.
-    pub fn levels(&self) -> impl Iterator<Item = (&ScreenId, Brightness)> {
+    pub fn screen_levels(&self) -> impl Iterator<Item = (&ScreenId, Brightness)> {
         self.screens.iter().map(|s| (s.id(), s.level()))
     }
 
     pub fn saved(&self) -> SavedState {
         SavedState {
-            target: self.target.clone(),
+            mode: self.mode,
             auto: match self.auto {
                 AutoMode::Off => AutoMode::Off,
                 AutoMode::On { .. } => AutoMode::switched_on(),
             },
-            restore: self.restore,
-            levels: self
+            screens: self
                 .departed
                 .iter()
-                .map(|(id, &level)| (id.clone(), level))
-                .chain(self.levels().map(|(id, level)| (id.clone(), level)))
+                .map(|(id, &levels)| (id.clone(), levels))
+                .chain(self.screens.iter().map(|s| (s.id().clone(), s.levels())))
                 .collect(),
         }
     }
 
-    /// Keeps all screens at one level while all of them are the target.
-    fn sync(&mut self, level: Brightness) {
-        if self.target == Target::AllScreens {
+    fn reached<'a>(&'a self, control: &'a Control) -> impl Iterator<Item = &'a Screen> {
+        self.screens.iter().filter(move |s| self.mode.reaches(control, s))
+    }
+
+    /// A change by hand to the screens `control` reaches; ends auto mode.
+    fn change(&mut self, control: &Control, change: impl Fn(Levels) -> Levels) {
+        self.auto = AutoMode::Off;
+        let (mode, floor) = (self.mode, self.floor);
+        for screen in self.screens.iter_mut().filter(|s| mode.reaches(control, s)) {
+            screen.set(change(screen.levels()).lifted(floor));
+        }
+    }
+
+    fn lift_all(&mut self) {
+        for screen in &mut self.screens {
+            screen.set(screen.levels().lifted(self.floor));
+        }
+    }
+
+    /// Keeps all screens at the same levels in sync mode.
+    fn sync_to(&mut self, levels: Levels) {
+        if self.mode == Mode::Sync {
             for screen in &mut self.screens {
-                screen.set(level);
+                screen.set(levels);
             }
         }
     }
@@ -281,8 +310,18 @@ mod tests {
         Screen::new(ScreenId::new("test", name), Caption::new(|_| name.into()), Brightness::constant(percent))
     }
 
+    fn only(name: &str) -> Control {
+        Control::Screen(ScreenId::new("test", name))
+    }
+
     fn levels(dimmer: &Dimmer) -> Vec<u8> {
         dimmer.screens().iter().map(|s| s.level().percent()).collect()
+    }
+
+    fn manual(screens: Vec<Screen>) -> Dimmer {
+        let mut dimmer = Dimmer::new(screens, Floor::HARDWARE, None).unwrap();
+        dimmer.set_mode(Mode::Manual, &Control::AllScreens);
+        dimmer
     }
 
     fn at(text: &str) -> TimeOfDay {
@@ -296,89 +335,81 @@ mod tests {
     }
 
     #[test]
-    fn all_screens_start_in_sync_at_the_first_level() {
+    fn sync_mode_starts_all_screens_at_the_first_level() {
         let dimmer = Dimmer::new(vec![screen("a", 60), screen("b", 90)], Floor::HARDWARE, None).unwrap();
         assert_eq!(levels(&dimmer), [60, 60]);
-        assert_eq!(dimmer.restore_level(), Brightness::constant(60));
+        assert_eq!(dimmer.controls(), [Control::AllScreens]);
     }
 
     #[test]
-    fn a_selected_screen_changes_alone() {
-        let mut dimmer = Dimmer::new(vec![screen("a", 60), screen("b", 60)], Floor::HARDWARE, None).unwrap();
-        dimmer.select(Target::Screen(ScreenId::new("test", "b")));
-        dimmer.set(Brightness::constant(30));
+    fn manual_mode_has_an_icon_per_screen_that_changes_it_alone() {
+        let mut dimmer = manual(vec![screen("a", 60), screen("b", 60)]);
+        assert_eq!(dimmer.controls(), [only("a"), only("b")]);
+        assert_eq!(dimmer.number(&only("b")).map(|n| n.to_string()), Some("2".into()));
+        dimmer.set(&only("b"), Brightness::constant(30));
+        dimmer.toggle_full(&only("a"));
+        assert_eq!(levels(&dimmer), [100, 30]);
+        dimmer.toggle_full(&only("a"));
         assert_eq!(levels(&dimmer), [60, 30]);
-        dimmer.select(Target::AllScreens);
+    }
+
+    #[test]
+    fn going_to_sync_mode_takes_the_levels_of_the_icon_used() {
+        let mut dimmer = manual(vec![screen("a", 60), screen("b", 60)]);
+        dimmer.set(&only("b"), Brightness::constant(30));
+        dimmer.set_mode(Mode::Sync, &only("b"));
         assert_eq!(levels(&dimmer), [30, 30]);
+        dimmer.step(&Control::AllScreens, "10".parse().unwrap(), Direction::Brighter);
+        assert_eq!(levels(&dimmer), [40, 40]);
+    }
+
+    #[test]
+    fn in_sync_mode_any_icon_reaches_every_screen() {
+        let mut dimmer = Dimmer::new(vec![screen("a", 60), screen("b", 60)], Floor::HARDWARE, None).unwrap();
+        dimmer.set(&only("a"), Brightness::constant(20));
+        assert_eq!(levels(&dimmer), [20, 20]);
     }
 
     #[test]
     fn levels_never_go_below_the_floor() {
         let mut dimmer = Dimmer::new(vec![screen("a", 10)], Floor::SOFTWARE, None).unwrap();
         assert_eq!(levels(&dimmer), [20]);
-        dimmer.set(Brightness::OFF);
+        dimmer.set(&Control::AllScreens, Brightness::OFF);
         assert_eq!(levels(&dimmer), [20]);
     }
 
     #[test]
-    fn click_toggles_between_full_and_the_dimmed_level() {
-        let mut dimmer = Dimmer::new(vec![screen("a", 35)], Floor::HARDWARE, None).unwrap();
-        dimmer.toggle_full();
-        assert_eq!(dimmer.level(), Brightness::FULL);
-        dimmer.toggle_full();
-        assert_eq!(dimmer.level(), Brightness::constant(35));
-    }
-
-    #[test]
     fn saved_state_is_restored_for_known_screens() {
-        let mut first = Dimmer::new(vec![screen("a", 100), screen("b", 100)], Floor::HARDWARE, None).unwrap();
-        first.select(Target::Screen(ScreenId::new("test", "a")));
-        first.set(Brightness::constant(40));
+        let mut first = manual(vec![screen("a", 100), screen("b", 100)]);
+        first.set(&only("a"), Brightness::constant(40));
         let saved = first.saved();
 
         let again = Dimmer::new(vec![screen("a", 100), screen("b", 100)], Floor::HARDWARE, Some(saved.clone())).unwrap();
         assert_eq!(again, first);
 
         let other = Dimmer::new(vec![screen("c", 70)], Floor::HARDWARE, Some(saved)).unwrap();
-        assert_eq!(other.target(), &Target::AllScreens);
         assert_eq!(levels(&other), [70]);
-    }
-
-    fn ids(dimmer: &Dimmer) -> Vec<String> {
-        dimmer.screens().iter().map(|s| s.id().to_string()).collect()
+        assert_eq!(other.mode(), Mode::Manual);
     }
 
     #[test]
-    fn a_returning_screen_gets_its_last_level_back() {
-        let mut dimmer = Dimmer::new(vec![screen("a", 60), screen("b", 60)], Floor::HARDWARE, None).unwrap();
-        dimmer.select(Target::Screen(ScreenId::new("test", "b")));
-        dimmer.set(Brightness::constant(30));
-        dimmer.select(Target::Screen(ScreenId::new("test", "a")));
+    fn a_returning_screen_gets_its_last_levels_back() {
+        let mut dimmer = manual(vec![screen("a", 60), screen("b", 60)]);
+        dimmer.set(&only("b"), Brightness::constant(30));
 
         dimmer.replace_screens(vec![screen("a", 100)], Floor::HARDWARE).unwrap();
-        assert_eq!(ids(&dimmer), ["test:a"]);
+        assert_eq!(dimmer.controls(), [only("a")]);
         assert_eq!(levels(&dimmer), [60], "a known screen keeps its level, not the one read");
 
         dimmer.replace_screens(vec![screen("a", 100), screen("b", 100)], Floor::HARDWARE).unwrap();
         assert_eq!(levels(&dimmer), [60, 30]);
-        assert_eq!(dimmer.target(), &Target::Screen(ScreenId::new("test", "a")));
     }
 
     #[test]
-    fn a_new_screen_joins_the_level_of_all_screens() {
+    fn in_sync_mode_a_new_screen_joins_the_others() {
         let mut dimmer = Dimmer::new(vec![screen("a", 40)], Floor::HARDWARE, None).unwrap();
         dimmer.replace_screens(vec![screen("a", 100), screen("b", 100)], Floor::HARDWARE).unwrap();
         assert_eq!(levels(&dimmer), [40, 40]);
-    }
-
-    #[test]
-    fn losing_the_chosen_screen_controls_all_screens_again() {
-        let mut dimmer = Dimmer::new(vec![screen("a", 70), screen("b", 70)], Floor::HARDWARE, None).unwrap();
-        dimmer.select(Target::Screen(ScreenId::new("test", "b")));
-        dimmer.set(Brightness::constant(20));
-        dimmer.replace_screens(vec![screen("a", 100)], Floor::HARDWARE).unwrap();
-        assert_eq!(dimmer.target(), &Target::AllScreens);
-        assert_eq!(levels(&dimmer), [70]);
     }
 
     #[test]
@@ -391,23 +422,19 @@ mod tests {
 
     #[test]
     fn levels_of_departed_screens_survive_a_restart() {
-        let mut dimmer = Dimmer::new(vec![screen("a", 70), screen("b", 70)], Floor::HARDWARE, None).unwrap();
-        dimmer.select(Target::Screen(ScreenId::new("test", "b")));
-        dimmer.set(Brightness::constant(20));
-        dimmer.select(Target::Screen(ScreenId::new("test", "a")));
+        let mut dimmer = manual(vec![screen("a", 70), screen("b", 70)]);
+        dimmer.set(&only("b"), Brightness::constant(20));
         dimmer.replace_screens(vec![screen("a", 100)], Floor::HARDWARE).unwrap();
 
-        let restarted = Dimmer::new(vec![screen("a", 100)], Floor::HARDWARE, Some(dimmer.saved())).unwrap();
-        let mut back = restarted.clone();
+        let mut back = Dimmer::new(vec![screen("a", 100)], Floor::HARDWARE, Some(dimmer.saved())).unwrap();
         back.replace_screens(vec![screen("a", 100), screen("b", 100)], Floor::HARDWARE).unwrap();
-        back.select(Target::Screen(ScreenId::new("test", "b")));
-        assert_eq!(back.level(), Brightness::constant(20));
+        assert_eq!(levels(&back), [70, 20]);
     }
 
     #[test]
     fn a_new_screen_in_auto_mode_gets_the_scheduled_level() {
         let schedule = schedule();
-        let mut dimmer = Dimmer::new(vec![screen("a", 70)], Floor::HARDWARE, None).unwrap();
+        let mut dimmer = manual(vec![screen("a", 70)]);
         dimmer.toggle_auto(&schedule, at("19:00"));
         dimmer.replace_screens(vec![screen("a", 100), screen("b", 100)], Floor::HARDWARE).unwrap();
         assert_eq!(levels(&dimmer), [40, 40]);
@@ -417,8 +444,7 @@ mod tests {
     #[test]
     fn auto_mode_applies_a_window_once_when_it_begins() {
         let schedule = schedule();
-        let mut dimmer = Dimmer::new(vec![screen("a", 70), screen("b", 70)], Floor::HARDWARE, None).unwrap();
-        dimmer.select(Target::Screen(ScreenId::new("test", "a")));
+        let mut dimmer = manual(vec![screen("a", 70), screen("b", 70)]);
         dimmer.toggle_auto(&schedule, at("19:00"));
         assert_eq!(levels(&dimmer), [40, 40], "the schedule sets every screen");
 
@@ -434,7 +460,7 @@ mod tests {
         let mut dimmer = Dimmer::new(vec![screen("a", 70)], Floor::HARDWARE, None).unwrap();
         dimmer.toggle_auto(&schedule, at("12:00"));
         assert!(dimmer.is_auto());
-        dimmer.step("5".parse().unwrap(), Direction::Darker);
+        dimmer.step(&Control::AllScreens, "5".parse().unwrap(), Direction::Darker);
         assert!(!dimmer.is_auto());
         dimmer.follow(&schedule, at("19:00"));
         assert_eq!(levels(&dimmer), [95]);

@@ -25,10 +25,10 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 
 - **Mouse wheel** over the icon: brighter/darker in configurable steps
 - **All displays at once** – external monitors and laptop panels, kept in sync;
-  or pick a single screen in the menu to adjust it alone
+  or switch to manual mode for one numbered icon per screen, each with its own wheel and level
 - **Auto mode** – a daily time schedule (from/to → brightness) in a settings file
 - **Notices monitors coming and going** (Hyprland) – a monitor switched on later is dimmed too and gets its last level back
-- **Remembers its state** – levels, chosen screen and auto mode are restored after a restart
+- **Remembers its state** – levels, sync or manual mode and auto mode are restored after a restart
 - **Three backends**, detected automatically:
   - **DDC/CI** – real hardware brightness of external monitors (I²C, VCP `0x10`)
   - **Backlight** – internal panels via `systemd-logind` (no root required)
@@ -48,25 +48,30 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 | Wheel ↑         | brighter (+5 %)                                |
 | Wheel ↓         | darker (−5 %)                                  |
 | Left click      | 100 % ↔ last dimmed level                      |
-| Right click     | menu: presets, auto mode, screens, autostart, language, quit |
+| Right click     | menu: presets, auto mode, sync/manual, autostart, language, quit |
 
 ### Screens
 
-With more than one screen the menu has a *Screens* submenu:
+With more than one screen the menu offers two modes:
 
-- **All screens** (default): wheel, click and presets set every
-  screen to the same level. Switching back to it brings all screens to the
-  level of the screen chosen before.
-- **A single screen**: wheel, click and presets change only that screen;
-  the others keep their level. The icon shows the chosen screen's level.
+- **Sync** (default): one icon. Wheel, click and presets set every screen to
+  the same level.
+- **Manual**: one icon per screen, with the screen's number in its lower
+  right corner (the tooltip names the screen). Each icon shows its own
+  screen's level, and its wheel, click and presets change only that screen.
+  The click on each icon returns to that screen's own dimmed level.
+
+Switching from manual to sync brings all screens to the level of the screen
+whose icon's menu was used. A tray icon looks the same on every bar, so with
+one bar per monitor, each bar shows all the icons.
 
 Under Hyprland, waydimmer notices when a monitor is plugged in, switched on,
 unplugged or switched off, and looks for screens again 2, 8 and 20 seconds
 later (a monitor that was just switched on can take a few seconds to answer
-DDC/CI). A screen that returns gets the level it had when it went away; with
-*All screens* chosen, it joins their level instead, and in auto mode it gets
-the scheduled level. If the chosen single screen goes away, the menu goes back
-to *All screens* at the level of the first remaining screen. Some monitors
+DDC/CI). A screen that returns gets the level it had when it went away; in
+sync mode it joins the level of the others instead, and in auto mode it gets
+the scheduled level. In manual mode, icons appear and disappear with their
+screens. Some monitors
 stay connected while switched off and send no event; restart waydimmer after
 switching one of those on.
 
@@ -99,15 +104,15 @@ brightness = 30
 With a valid schedule the menu entry *Auto mode* can be switched on (without
 one it is greyed out as *Auto mode (no schedule)*). While it is
 ticked, every screen is set to a window's brightness when that window begins
-(checked every 30 s), regardless of which screen the menu controls. Any manual
+(checked every 30 s), in manual mode too. Any manual
 change (wheel, click, preset) unticks auto mode. The file is read at startup:
 restart waydimmer after editing it. Errors in it are logged and auto mode stays
 greyed out.
 
 ### State across restarts
 
-The levels of all screens, the screen choice, auto mode and the click level
-are saved in `~/.local/state/waydimmer/state.toml` (or
+The levels and click levels of all screens seen so far, sync or manual mode
+and auto mode are saved in `~/.local/state/waydimmer/state.toml` (or
 `$XDG_STATE_HOME/waydimmer/state.toml`) and restored at the next start.
 Screens are recognised by manufacturer, model and serial number (DDC/CI) or
 by name (backlight). With auto mode on, the window in effect at startup
@@ -227,7 +232,7 @@ On startup waydimmer logs every detected monitor (`DDC: <model> …`).
 | `no brightness backend available` | Start `hyprsunset`, or enable DDC/CI: load `i2c-dev`, join group `i2c`, enable DDC/CI in the monitor OSD. |
 | `DDC/CI: no monitors found` | Check the `i2c` group, the `i2c-dev` module and the DDC/CI option on the monitor. |
 | Screen doesn't get fully dark | Intended: gamma stops at 20 %. Adjust with `--min`. |
-| No *Screens* submenu | It needs two screens waydimmer can dim one by one: DDC/CI monitors or backlight panels. Gamma counts as one screen for all outputs. |
+| No *Sync*/*Manual* in the menu | They need two screens waydimmer can dim one by one: DDC/CI monitors or backlight panels. Gamma counts as one screen for all outputs. |
 | A monitor switched on later is not listed | Look for `monitor event` in the log. Without one, the monitor sent no hotplug event: restart waydimmer. |
 | *Auto mode (no schedule)* greyed out | No valid schedule in `~/.config/waydimmer/config.toml`; the log names the error. Restart after editing. |
 | Auto mode unticks itself | Intended: any manual change ends auto mode. Tick it again in the menu. |
@@ -255,10 +260,10 @@ Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/worker.rs`  | applies the levels to the screens, saves the state, looks for screens again |
 | `src/hotplug.rs` | Hyprland's event socket: monitors added and removed |
 | `src/tray.rs`    | StatusNotifierItem: scroll, click, menu, tooltip |
-| `src/icons.rs`   | puts the icons on the bar and keeps them up to date |
-| `src/dimmer.rs`  | levels per screen, screen choice, auto mode |
+| `src/icons.rs`   | puts the icons on the bar (one, or one per screen) and keeps them up to date |
+| `src/dimmer.rs`  | levels per screen, sync and manual mode, auto mode |
 | `src/brightness.rs` | brightness, step and minimum as value types |
-| `src/screen.rs`  | screen identity and the screens a change applies to |
+| `src/screen.rs`  | screen identity, levels and number, and the screens an icon controls |
 | `src/schedule.rs` | time windows of auto mode |
 | `src/settings.rs` | settings file `config.toml` |
 | `src/state.rs`   | state file `state.toml` |
@@ -266,7 +271,7 @@ Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/xdg.rs`     | XDG config and state directories |
 | `src/i18n.rs`    | translations (en/de), saved language |
 | `src/autostart.rs` | systemd user unit for starting at login |
-| `src/icon.rs`    | rendering of the sun icon (ARGB, anti-aliased) |
+| `src/icon.rs`    | rendering of the sun icon with the screen number (ARGB, anti-aliased) |
 
 ## License
 
