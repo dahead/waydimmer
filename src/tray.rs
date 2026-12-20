@@ -1,6 +1,6 @@
 use std::sync::mpsc::Sender;
 
-use ksni::menu::{CheckmarkItem, MenuItem, RadioGroup, RadioItem, StandardItem, SubMenu};
+use ksni::menu::{MenuItem, StandardItem, SubMenu};
 use ksni::{Icon, Orientation, ToolTip};
 
 use crate::autostart::{Autostart, AutostartUnit};
@@ -19,6 +19,12 @@ const PRESETS: [Brightness; 5] = [
     Brightness::constant(25),
     Brightness::OFF,
 ];
+
+/// Icon that marks the chosen or switched-on menu entry. Tray hosts style
+/// their own check boxes and radio dots, and a bar's CSS can hide them (e.g.
+/// waybar with `* { border: none; min-height: 0; }`), so every choice in the
+/// menu carries this icon instead.
+const SELECTED_ICON: &str = "object-select-symbolic";
 
 /// Sizes the icon is rendered in, so hosts can pick a sharp one.
 const ICON_SIZES: [i32; 6] = [16, 22, 24, 32, 48, 64];
@@ -55,13 +61,7 @@ impl DimTray {
 
     fn preset(&self, level: Brightness) -> MenuItem<Self> {
         let level = self.dimmer.floored(level);
-        StandardItem {
-            label: level.to_string(),
-            icon_name: if level == self.dimmer.level() { "object-select-symbolic".into() } else { String::new() },
-            activate: Box::new(move |t: &mut Self| t.change(|d| d.set(level))),
-            ..Default::default()
-        }
-        .into()
+        choice(level.to_string(), level == self.dimmer.level(), move |t| t.change(|d| d.set(level)))
     }
 
     /// Every target the tray can control, with its menu label.
@@ -72,41 +72,31 @@ impl DimTray {
     }
 
     fn screens_menu(&self) -> MenuItem<Self> {
-        let targets = self.targets();
         SubMenu {
             label: self.lang.screens().into(),
             icon_name: "video-display".into(),
-            submenu: vec![
-                RadioGroup {
-                    selected: targets.iter().position(|(t, _)| t == self.dimmer.target()).unwrap_or(0),
-                    select: Box::new(|t: &mut Self, idx| {
-                        if let Some((target, _)) = t.targets().into_iter().nth(idx) {
-                            t.change(|d| d.select(target));
-                        }
-                    }),
-                    options: targets
-                        .into_iter()
-                        .map(|(_, label)| RadioItem { label: escape(&label), ..Default::default() })
-                        .collect(),
-                }
-                .into(),
-            ],
+            submenu: self
+                .targets()
+                .into_iter()
+                .map(|(target, label)| {
+                    let selected = target == *self.dimmer.target();
+                    choice(label, selected, move |t| t.change(|d| d.select(target.clone())))
+                })
+                .collect(),
             ..Default::default()
         }
         .into()
     }
 
+    /// Switches auto mode, or explains where its schedule goes if there is none.
     fn auto_item(&self) -> MenuItem<Self> {
-        CheckmarkItem {
-            label: self.lang.auto_mode().into(),
-            checked: self.dimmer.is_auto(),
-            activate: Box::new(|t: &mut Self| {
+        match &self.schedule {
+            Some(_) => choice(self.lang.auto_mode().into(), self.dimmer.is_auto(), |t| {
                 let Some(schedule) = t.schedule.clone() else { return };
                 t.change(|d| d.toggle_auto(&schedule, TimeOfDay::now()));
             }),
-            ..Default::default()
+            None => StandardItem { label: escape(self.lang.no_schedule()), enabled: false, ..Default::default() }.into(),
         }
-        .into()
     }
 
     fn toggle_autostart(&mut self) {
@@ -119,33 +109,22 @@ impl DimTray {
     }
 
     fn autostart_item(&self) -> MenuItem<Self> {
-        CheckmarkItem {
-            label: self.lang.autostart().into(),
-            checked: self.autostart.is_enabled(),
-            activate: Box::new(Self::toggle_autostart),
-            ..Default::default()
-        }
-        .into()
+        choice(self.lang.autostart().into(), self.autostart.is_enabled(), Self::toggle_autostart)
     }
 
     fn language_menu(&self) -> MenuItem<Self> {
         SubMenu {
             label: self.lang.language().into(),
             icon_name: "preferences-desktop-locale".into(),
-            submenu: vec![
-                RadioGroup {
-                    selected: Lang::ALL.iter().position(|l| *l == self.lang).unwrap_or(0),
-                    select: Box::new(|t: &mut Self, idx| {
-                        t.lang = Lang::ALL[idx];
+            submenu: Lang::ALL
+                .into_iter()
+                .map(|lang| {
+                    choice(lang.native_name().into(), lang == self.lang, move |t| {
+                        t.lang = lang;
                         t.lang.save();
-                    }),
-                    options: Lang::ALL
-                        .iter()
-                        .map(|l| RadioItem { label: l.native_name().into(), ..Default::default() })
-                        .collect(),
-                }
-                .into(),
-            ],
+                    })
+                })
+                .collect(),
             ..Default::default()
         }
         .into()
@@ -203,9 +182,7 @@ impl ksni::Tray for DimTray {
         ];
         items.extend(PRESETS.into_iter().map(|p| self.preset(p)));
         items.push(MenuItem::Separator);
-        if self.schedule.is_some() {
-            items.push(self.auto_item());
-        }
+        items.push(self.auto_item());
         if self.dimmer.screens().len() > 1 {
             items.push(self.screens_menu());
         }
@@ -229,6 +206,17 @@ impl ksni::Tray for DimTray {
         );
         items
     }
+}
+
+/// A menu entry that is either chosen/on or not, marked with [`SELECTED_ICON`].
+fn choice(label: String, selected: bool, activate: impl Fn(&mut DimTray) + Send + 'static) -> MenuItem<DimTray> {
+    StandardItem {
+        label: escape(&label),
+        icon_name: if selected { SELECTED_ICON.into() } else { String::new() },
+        activate: Box::new(activate),
+        ..Default::default()
+    }
+    .into()
 }
 
 /// Menu labels treat `_` as a mnemonic marker; doubling it shows it literally.

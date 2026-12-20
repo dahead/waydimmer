@@ -115,6 +115,13 @@ impl Lang {
         }
     }
 
+    pub fn no_schedule(self) -> &'static str {
+        match self {
+            Lang::En => "Auto mode: no schedule in ~/.config/waydimmer/config.toml",
+            Lang::De => "Automatik: kein Zeitplan in ~/.config/waydimmer/config.toml",
+        }
+    }
+
     pub fn autostart(self) -> &'static str {
         match self {
             Lang::En => "Start at login",
