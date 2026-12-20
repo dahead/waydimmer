@@ -13,6 +13,9 @@ anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
 ddc-hi = "0.4.1"
 env_logger = "0.11.11"
+jiff = "1.1.1"
 ksni = { version = "0.3", features = ["blocking"] }
 log = "0.4.35"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
 zbus = { version = "5", default-features = false, features = ["blocking-api", "tokio"] }

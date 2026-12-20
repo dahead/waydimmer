@@ -1,9 +1,15 @@
 mod autostart;
 mod backend;
 mod brightness;
+mod dimmer;
 mod i18n;
 mod icon;
+mod schedule;
+mod screen;
+mod settings;
+mod state;
 mod tray;
+mod xdg;
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -13,9 +19,17 @@ use clap::{Parser, ValueEnum};
 use ksni::blocking::TrayMethods as _;
 
 use autostart::{Autostart, AutostartUnit};
-use backend::{Backend, Backlight, Ddc, Hyprsunset};
-use brightness::{Brightness, Floor, Step};
+use backend::{Backend, Backlight, Ddc, Hyprsunset, Outputs};
+use brightness::{Floor, Step};
+use dimmer::Dimmer;
 use i18n::Lang;
+use schedule::TimeOfDay;
+use settings::SettingsFile;
+use state::StateFile;
+use tray::DimTray;
+
+/// How often auto mode checks whether a new time window has begun.
+const SCHEDULE_CHECK: Duration = Duration::from_secs(30);
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 enum Kind {
@@ -125,45 +139,75 @@ fn main() -> Result<()> {
         bail!("no brightness backend available (see log above)");
     }
 
-    let labels = Lang::ALL.map(|l| backends.iter().map(|b| b.label(l)).collect()).to_vec();
-    let only_gamma = backends.iter().all(|b| b.is_software());
-    let floor = args.min.unwrap_or(if only_gamma { Floor::SOFTWARE } else { Floor::HARDWARE });
+    let mut outputs = Outputs::new(backends);
+    let floor = args.min.unwrap_or_else(|| outputs.default_floor());
 
-    let level = floor.lift(backends.iter_mut().find_map(|b| b.get()).unwrap_or(Brightness::FULL));
-    log::info!("initial brightness: {level}");
+    let schedule = SettingsFile::locate().and_then(|file| {
+        let schedule = file.schedule().inspect_err(|e| log::warn!("auto mode unavailable: {e:#}")).ok().flatten();
+        match &schedule {
+            Some(s) => {
+                let windows: Vec<_> = s.windows().iter().map(ToString::to_string).collect();
+                log::info!("auto mode schedule: {}", windows.join(", "));
+            }
+            None => log::info!("no auto mode schedule in {}", file.path().display()),
+        }
+        schedule
+    });
+
+    let state_file = StateFile::locate();
+    if state_file.is_none() {
+        log::warn!("neither XDG_STATE_HOME nor HOME is set, the state is not kept across restarts");
+    }
+    let saved = state_file
+        .as_ref()
+        .and_then(|f| f.load().inspect_err(|e| log::warn!("ignoring saved state: {e:#}")).ok().flatten());
+
+    let mut dimmer = Dimmer::new(outputs.screens(), floor, saved)?;
+    if let Some(schedule) = &schedule {
+        dimmer.follow(schedule, TimeOfDay::now());
+    }
+    log::info!("initial brightness: {}", dimmer.level());
 
     let unit = AutostartUnit::for_this_process()
         .inspect_err(|e| log::warn!("autostart unavailable: {e:#}"))
         .ok();
     let autostart = unit.as_ref().map_or(Autostart::Disabled, AutostartUnit::state);
 
-    let (tx, rx) = mpsc::channel::<Brightness>();
-    let tray = tray::DimTray {
-        level,
+    let (tx, rx) = mpsc::channel::<Dimmer>();
+    // Brings the screens to the restored levels.
+    tx.send(dimmer.clone())?;
+    let tray = DimTray {
+        dimmer,
         step: args.step,
-        floor,
         invert: args.invert,
         lang: args.lang.unwrap_or_else(Lang::load),
-        backends: labels,
+        schedule,
         tx,
-        restore: if level < Brightness::FULL { level } else { tray::DEFAULT_RESTORE },
         unit,
         autostart,
     };
-    let _handle = tray.spawn()?;
-
-    // Worker: DDC writes take tens of milliseconds, so only ever apply the
-    // most recent requested level and drop the intermediate ones.
-    while let Ok(mut target) = rx.recv() {
-        while let Ok(newer) = rx.try_recv() {
-            target = newer;
-        }
-        for b in backends.iter_mut() {
-            if let Err(e) = b.set(target) {
-                log::warn!("{e:#}");
+    let handle = tray.spawn()?;
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(SCHEDULE_CHECK);
+            if handle.update(DimTray::follow_schedule).is_none() {
+                break;
             }
         }
-        log::debug!("brightness set: {target}");
+    });
+
+    // Worker: DDC writes take tens of milliseconds, so only ever apply the
+    // most recent state and drop the intermediate ones.
+    while let Ok(mut dimmer) = rx.recv() {
+        while let Ok(newer) = rx.try_recv() {
+            dimmer = newer;
+        }
+        outputs.apply(dimmer.levels());
+        if let Some(file) = &state_file
+            && let Err(e) = file.save(&dimmer.saved())
+        {
+            log::warn!("{e:#}");
+        }
     }
     Ok(())
 }

@@ -26,7 +26,10 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 ## Features
 
 - **Mouse wheel** over the icon: brighter/darker in configurable steps
-- **All displays at once** – external monitors and laptop panels
+- **All displays at once** – external monitors and laptop panels, kept in sync;
+  or pick a single screen in the menu to adjust it alone
+- **Auto mode** – a daily time schedule (from/to → brightness) in a settings file
+- **Remembers its state** – levels, chosen screen and auto mode are restored after a restart
 - **Three backends**, detected automatically:
   - **DDC/CI** – real hardware brightness of external monitors (I²C, VCP `0x10`)
   - **Backlight** – internal panels via `systemd-logind` (no root required)
@@ -46,7 +49,59 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 | Wheel ↑         | brighter (+5 %)                                |
 | Wheel ↓         | darker (−5 %)                                  |
 | Left click      | 100 % ↔ last dimmed level                      |
-| Right click     | menu: presets, active backends, autostart, language, quit |
+| Right click     | menu: presets, auto mode, screens, autostart, language, quit |
+
+### Screens
+
+With more than one screen the menu has a *Screens* submenu:
+
+- **All screens (in sync)** (default): wheel, click and presets set every
+  screen to the same level. Switching back to it brings all screens to the
+  level of the screen chosen before.
+- **A single screen**: wheel, click and presets change only that screen;
+  the others keep their level. The icon shows the chosen screen's level.
+
+### Auto mode
+
+Auto mode sets the brightness by time of day. Define the time windows in
+`~/.config/waydimmer/config.toml` (or `$XDG_CONFIG_HOME/waydimmer/config.toml`):
+
+```toml
+[[schedule]]
+from = "07:00"
+to = "18:00"
+brightness = 100
+
+[[schedule]]
+from = "18:00"
+to = "22:00"
+brightness = 60
+
+[[schedule]]
+from = "22:00"      # windows may cross midnight
+to = "07:00"
+brightness = 30
+```
+
+- Times are local, `HH:MM` in 24-hour format; `from` is included, `to` is not.
+- Windows must not overlap. Times outside every window leave the brightness as it is.
+- `brightness` is 0–100; it is raised to the minimum (`--min`) if it lies below.
+
+With a valid schedule the menu shows *Auto mode (time schedule)*. While it is
+ticked, every screen is set to a window's brightness when that window begins
+(checked every 30 s), regardless of which screen the menu controls. Any manual
+change (wheel, click, preset) unticks auto mode. The file is read at startup:
+restart waydimmer after editing it. Errors in it are logged and auto mode is
+then not offered.
+
+### State across restarts
+
+The levels of all screens, the screen choice, auto mode and the click level
+are saved in `~/.local/state/waydimmer/state.toml` (or
+`$XDG_STATE_HOME/waydimmer/state.toml`) and restored at the next start.
+Screens are recognised by manufacturer, model and serial number (DDC/CI) or
+by name (backlight). With auto mode on, the window in effect at startup
+overrides the saved levels.
 
 The interface is available in **English** and **German** – switch it via
 *Language* in the tray menu (the choice is saved in `~/.config/waydimmer/lang`)
@@ -163,6 +218,9 @@ On startup waydimmer logs every detected monitor (`DDC: <model> …`).
 | `DDC/CI: no monitors found` | Check the `i2c` group, the `i2c-dev` module and the DDC/CI option on the monitor. |
 | Screen doesn't get fully dark | Intended: gamma stops at 20 %. Adjust with `--min`. |
 
+| Auto mode missing from the menu | No valid schedule in `~/.config/waydimmer/config.toml`; the log names the error. Restart after editing. |
+| Auto mode unticks itself | Intended: any manual change ends auto mode. Tick it again in the menu. |
+
 Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 
 ## How it works
@@ -171,17 +229,27 @@ Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
  waybar (tray host)
    │  D-Bus: org.kde.StatusNotifierItem.Scroll(delta, "vertical")
    ▼
- waydimmer ── tray (ksni) ── target level ──► worker thread (drops intermediate values)
-                                                 ├─► DDC/CI     /dev/i2c-*  (VCP 0x10)
-                                                 ├─► Backlight  logind SetBrightness
-                                                 └─► Gamma      hyprsunset socket
+ waydimmer ── tray (ksni) ── levels per screen ──► worker thread
+                                                    │  drops intermediate values,
+                                                    │  writes only changed screens,
+                                                    │  saves the state file
+                                                    ├─► DDC/CI     /dev/i2c-*  (VCP 0x10)
+                                                    ├─► Backlight  logind SetBrightness
+                                                    └─► Gamma      hyprsunset socket
 ```
 
 | File | Contents |
 |------|----------|
 | `src/main.rs`    | CLI, backend detection, worker |
 | `src/tray.rs`    | StatusNotifierItem: scroll, click, menu, tooltip |
+| `src/dimmer.rs`  | levels per screen, screen choice, auto mode |
+| `src/brightness.rs` | brightness, step and minimum as value types |
+| `src/screen.rs`  | screen identity and the screens a change applies to |
+| `src/schedule.rs` | time windows of auto mode |
+| `src/settings.rs` | settings file `config.toml` |
+| `src/state.rs`   | state file `state.toml` |
 | `src/backend.rs` | DDC/CI, backlight (logind), hyprsunset |
+| `src/xdg.rs`     | XDG config and state directories |
 | `src/i18n.rs`    | translations (en/de), saved language |
 | `src/autostart.rs` | systemd user unit for starting at login |
 | `src/icon.rs`    | rendering of the sun icon (ARGB, anti-aliased) |

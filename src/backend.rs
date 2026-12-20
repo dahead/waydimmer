@@ -5,6 +5,7 @@
 //!   systemd-logind's D-Bus API so no root is required
 //! * [`Hyprsunset`] – software dimming through hyprsunset's gamma IPC (all outputs)
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -13,13 +14,16 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use ddc_hi::Ddc as _;
 
-use crate::brightness::Brightness;
+use crate::brightness::{Brightness, Floor};
 use crate::i18n::Lang;
+use crate::screen::{Caption, Screen, ScreenId};
 
 /// VCP feature code for luminance/brightness.
 const VCP_BRIGHTNESS: u8 = 0x10;
 
 pub trait Backend: Send {
+    /// Identity of the screen this backend dims, stable across restarts.
+    fn id(&self) -> ScreenId;
     /// Human readable description (shown in tooltip/menu).
     fn label(&self, lang: Lang) -> String;
     /// True for software dimming (gamma), which needs a safety minimum.
@@ -31,17 +35,91 @@ pub trait Backend: Send {
     fn set(&mut self, level: Brightness) -> Result<()>;
 }
 
+/// The screens' backends, and the level each was last set to or read at.
+pub struct Outputs {
+    backends: Vec<Box<dyn Backend>>,
+    applied: HashMap<ScreenId, Brightness>,
+}
+
+impl Outputs {
+    pub fn new(backends: Vec<Box<dyn Backend>>) -> Self {
+        Self { backends, applied: HashMap::new() }
+    }
+
+    /// Gamma dimming alone needs a floor that keeps the picture visible.
+    pub fn default_floor(&self) -> Floor {
+        if self.backends.iter().all(|b| b.is_software()) { Floor::SOFTWARE } else { Floor::HARDWARE }
+    }
+
+    /// Every screen at its current level; one that cannot be read counts as
+    /// fully bright.
+    pub fn screens(&mut self) -> Vec<Screen> {
+        self.backends
+            .iter_mut()
+            .map(|b| {
+                let id = b.id();
+                let read = b.get();
+                if let Some(level) = read {
+                    self.applied.insert(id.clone(), level);
+                }
+                Screen::new(id, Caption::new(|lang| b.label(lang)), read.unwrap_or(Brightness::FULL))
+            })
+            .collect()
+    }
+
+    /// Sets each screen whose level differs from the one it has.
+    pub fn apply<'a>(&mut self, levels: impl Iterator<Item = (&'a ScreenId, Brightness)>) {
+        let wanted: HashMap<&ScreenId, Brightness> = levels.collect();
+        for backend in &mut self.backends {
+            let id = backend.id();
+            let Some(&level) = wanted.get(&id) else { continue };
+            if self.applied.get(&id) == Some(&level) {
+                continue;
+            }
+            match backend.set(level) {
+                Ok(()) => {
+                    log::debug!("{id}: {level}");
+                    self.applied.insert(id, level);
+                }
+                Err(e) => {
+                    log::warn!("{e:#}");
+                    self.applied.remove(&id);
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // DDC/CI
 // ---------------------------------------------------------------------------
 
 pub struct Ddc {
+    id: ScreenId,
     display: ddc_hi::Display,
     name: String,
     max: u16,
 }
 
 impl Ddc {
+    const METHOD: &str = "ddc";
+
+    /// Manufacturer, model and serial number identify a monitor wherever it
+    /// is plugged in. Without a serial number, two equal monitors can only be
+    /// told apart by their bus, which may change when cables are moved.
+    fn identify(info: &ddc_hi::DisplayInfo) -> ScreenId {
+        let serial = info.serial_number.clone().or(info.serial.filter(|s| *s != 0).map(|s| s.to_string()));
+        let model = info.model_name.clone().or(info.model_id.map(|m| m.to_string()));
+        let name = match serial {
+            Some(serial) => {
+                let parts = [info.manufacturer_id.clone(), model, Some(serial)];
+                parts.into_iter().flatten().collect::<Vec<_>>().join("-")
+            }
+            None => info.id.clone(),
+        };
+        ScreenId::new(Self::METHOD, &name)
+    }
+
     /// Probe all I²C buses for monitors that answer the brightness VCP code.
     pub fn detect() -> Vec<Self> {
         ddc_hi::Display::enumerate()
@@ -55,7 +133,7 @@ impl Ddc {
                 match display.handle.get_vcp_feature(VCP_BRIGHTNESS) {
                     Ok(v) if v.maximum() > 0 => {
                         log::info!("DDC: {name} (brightness {}/{})", v.value(), v.maximum());
-                        Some(Ddc { display, name, max: v.maximum() })
+                        Some(Ddc { id: Self::identify(&display.info), display, name, max: v.maximum() })
                     }
                     Ok(_) => {
                         log::warn!("DDC: {name} reports maximum 0, ignored");
@@ -72,6 +150,10 @@ impl Ddc {
 }
 
 impl Backend for Ddc {
+    fn id(&self) -> ScreenId {
+        self.id.clone()
+    }
+
     fn label(&self, _lang: Lang) -> String {
         format!("DDC/CI: {}", self.name)
     }
@@ -114,6 +196,8 @@ pub struct Backlight {
 }
 
 impl Backlight {
+    const METHOD: &str = "backlight";
+
     pub fn detect() -> Vec<Self> {
         let Ok(entries) = std::fs::read_dir("/sys/class/backlight") else {
             return Vec::new();
@@ -145,6 +229,10 @@ fn read_u32(path: &Path) -> Result<u32> {
 }
 
 impl Backend for Backlight {
+    fn id(&self) -> ScreenId {
+        ScreenId::new(Self::METHOD, &self.name)
+    }
+
     fn label(&self, _lang: Lang) -> String {
         format!("Backlight: {}", self.name)
     }
@@ -171,6 +259,8 @@ pub struct Hyprsunset {
 }
 
 impl Hyprsunset {
+    const METHOD: &str = "gamma";
+
     pub fn detect() -> Option<Self> {
         let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
         let sig = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
@@ -202,6 +292,10 @@ impl Hyprsunset {
 }
 
 impl Backend for Hyprsunset {
+    fn id(&self) -> ScreenId {
+        ScreenId::new(Self::METHOD, "hyprsunset")
+    }
+
     fn label(&self, lang: Lang) -> String {
         match lang {
             Lang::En => "Gamma: hyprsunset (all outputs)",

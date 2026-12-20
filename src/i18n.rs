@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use clap::ValueEnum;
 
 use crate::brightness::Brightness;
+use crate::xdg;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Lang {
@@ -47,10 +48,7 @@ impl Lang {
     }
 
     fn config_file() -> Option<PathBuf> {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("waydimmer").join("lang"))
+        Some(xdg::config_home()?.join(env!("CARGO_PKG_NAME")).join("lang"))
     }
 
     /// Saved choice from the tray menu, else the locale.
@@ -93,6 +91,27 @@ impl Lang {
         match self {
             Lang::En => "Language",
             Lang::De => "Sprache",
+        }
+    }
+
+    pub fn screens(self) -> &'static str {
+        match self {
+            Lang::En => "Screens",
+            Lang::De => "Bildschirme",
+        }
+    }
+
+    pub fn all_screens(self) -> &'static str {
+        match self {
+            Lang::En => "All screens (in sync)",
+            Lang::De => "Alle Bildschirme (synchron)",
+        }
+    }
+
+    pub fn auto_mode(self) -> &'static str {
+        match self {
+            Lang::En => "Auto mode (time schedule)",
+            Lang::De => "Automatik (Zeitplan)",
         }
     }
 

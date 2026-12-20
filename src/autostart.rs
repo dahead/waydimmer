@@ -8,6 +8,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::xdg;
+
 const UNIT_NAME: &str = "waydimmer.service";
 
 /// Whether waydimmer is started together with the graphical session.
@@ -83,10 +85,7 @@ impl AutostartUnit {
     /// Unit for the running binary, in `$XDG_CONFIG_HOME/systemd/user`
     /// (default `~/.config/systemd/user`).
     pub fn for_this_process() -> Result<Self> {
-        let config = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .context("neither XDG_CONFIG_HOME nor HOME is set")?;
+        let config = xdg::config_home().context("neither XDG_CONFIG_HOME nor HOME is set")?;
         Ok(Self {
             file: config.join("systemd").join("user").join(UNIT_NAME),
             launch: LaunchCommand::of_this_process()?,
