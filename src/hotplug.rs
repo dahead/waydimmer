@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
+use crate::hyprland::Hyprland;
 use crate::worker::Job;
 
 /// When to look for screens after the last monitor event. A monitor that has
@@ -67,9 +68,7 @@ impl MonitorWatch {
     /// The socket of the Hyprland session this process runs in; `None`
     /// outside Hyprland.
     pub fn locate() -> Option<Self> {
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
-        let sig = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
-        Some(Self { socket: PathBuf::from(runtime).join("hypr").join(sig).join(".socket2.sock") })
+        Some(Self { socket: Hyprland::locate()?.event_socket() })
     }
 
     /// Asks the worker to look for screens after monitors came or went,

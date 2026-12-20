@@ -3,6 +3,7 @@ mod backend;
 mod brightness;
 mod dimmer;
 mod hotplug;
+mod hyprland;
 mod i18n;
 mod icon;
 mod icons;

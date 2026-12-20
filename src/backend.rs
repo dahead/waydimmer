@@ -15,6 +15,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use ddc_hi::Ddc as _;
 
 use crate::brightness::{Brightness, Floor};
+use crate::hyprland::Hyprland;
 use crate::i18n::Lang;
 use crate::screen::{Caption, Screen, ScreenId};
 
@@ -326,10 +327,7 @@ impl Hyprsunset {
     const METHOD: &str = "gamma";
 
     pub fn detect() -> Option<Self> {
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
-        let sig = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
-        let socket = PathBuf::from(runtime).join("hypr").join(sig).join(".hyprsunset.sock");
-        let mut backend = Hyprsunset { socket };
+        let mut backend = Hyprsunset { socket: Hyprland::locate()?.hyprsunset_socket() };
         match backend.request("gamma") {
             Ok(_) => {
                 log::info!("hyprsunset: {}", backend.socket.display());
