@@ -3,14 +3,16 @@
 
 use ksni::Icon;
 
+use crate::brightness::Brightness;
+
 const SUN: [u8; 3] = [0xF5, 0xB7, 0x2E];
 const DIM: [u8; 3] = [0x80, 0x80, 0x80];
 
-pub fn render(level: u8, sizes: &[i32]) -> Vec<Icon> {
+pub fn render(level: Brightness, sizes: &[i32]) -> Vec<Icon> {
     sizes.iter().map(|&s| render_one(level, s)).collect()
 }
 
-fn render_one(level: u8, size: i32) -> Icon {
+fn render_one(level: Brightness, size: i32) -> Icon {
     const SS: i32 = 4;
     let n = size as f32;
     let c = n / 2.0;
@@ -19,7 +21,7 @@ fn render_one(level: u8, size: i32) -> Icon {
     let ray_in = n * 0.34;
     let ray_out = n * 0.48;
     let ray_w = (n * 0.07).max(1.0);
-    let frac = f32::from(level.min(100)) / 100.0;
+    let frac = f32::from(level.percent()) / 100.0;
     // Fill line: y below which (screen coords, larger y = lower) the disc is filled.
     let fill_y = c + disc_r - 2.0 * disc_r * frac;
     // Number of lit rays grows with brightness (at least 2 so the shape reads as a sun).

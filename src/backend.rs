@@ -13,6 +13,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use ddc_hi::Ddc as _;
 
+use crate::brightness::Brightness;
 use crate::i18n::Lang;
 
 /// VCP feature code for luminance/brightness.
@@ -25,21 +26,9 @@ pub trait Backend: Send {
     fn is_software(&self) -> bool {
         false
     }
-    /// Current brightness in percent, if it can be read.
-    fn get(&mut self) -> Option<u8>;
-    /// Set brightness in percent (0..=100).
-    fn set(&mut self, percent: u8) -> Result<()>;
-}
-
-fn scale(percent: u8, max: u32) -> u32 {
-    (u32::from(percent.min(100)) * max + 50) / 100
-}
-
-fn unscale(value: u32, max: u32) -> u8 {
-    if max == 0 {
-        return 100;
-    }
-    ((value.min(max) * 100 + max / 2) / max) as u8
+    /// Current brightness, if it can be read.
+    fn get(&mut self) -> Option<Brightness>;
+    fn set(&mut self, level: Brightness) -> Result<()>;
 }
 
 // ---------------------------------------------------------------------------
@@ -87,13 +76,13 @@ impl Backend for Ddc {
         format!("DDC/CI: {}", self.name)
     }
 
-    fn get(&mut self) -> Option<u8> {
+    fn get(&mut self) -> Option<Brightness> {
         let v = self.display.handle.get_vcp_feature(VCP_BRIGHTNESS).ok()?;
-        Some(unscale(v.value().into(), v.maximum().into()))
+        Some(Brightness::from_raw(v.value().into(), v.maximum().into()))
     }
 
-    fn set(&mut self, percent: u8) -> Result<()> {
-        let value = scale(percent, self.max.into()) as u16;
+    fn set(&mut self, level: Brightness) -> Result<()> {
+        let value = level.to_raw(self.max.into()) as u16;
         // Monitors occasionally NAK a write when hammered; retry once.
         let mut res = self.display.handle.set_vcp_feature(VCP_BRIGHTNESS, value);
         if res.is_err() {
@@ -160,13 +149,13 @@ impl Backend for Backlight {
         format!("Backlight: {}", self.name)
     }
 
-    fn get(&mut self) -> Option<u8> {
-        read_u32(&self.path.join("brightness")).ok().map(|v| unscale(v, self.max))
+    fn get(&mut self) -> Option<Brightness> {
+        read_u32(&self.path.join("brightness")).ok().map(|v| Brightness::from_raw(v, self.max))
     }
 
-    fn set(&mut self, percent: u8) -> Result<()> {
+    fn set(&mut self, level: Brightness) -> Result<()> {
         // Never switch the panel completely off.
-        let value = scale(percent, self.max).max(1);
+        let value = level.to_raw(self.max).max(1);
         self.proxy
             .set_brightness("backlight", &self.name, value)
             .with_context(|| format!("logind SetBrightness({})", self.name))
@@ -225,35 +214,18 @@ impl Backend for Hyprsunset {
         true
     }
 
-    fn get(&mut self) -> Option<u8> {
+    fn get(&mut self) -> Option<Brightness> {
         let reply = self.request("gamma").ok()?;
-        reply.parse::<f32>().ok().map(|g| g.clamp(0.0, 100.0).round() as u8)
+        // hyprsunset's gamma is a percentage too, possibly with decimals.
+        reply.parse::<f32>().ok().map(|g| Brightness::saturating(g.round() as i32))
     }
 
-    fn set(&mut self, percent: u8) -> Result<()> {
-        let reply = self.request(&format!("gamma {}", percent.min(100)))?;
+    fn set(&mut self, level: Brightness) -> Result<()> {
+        let reply = self.request(&format!("gamma {}", level.percent()))?;
         if reply.eq_ignore_ascii_case("ok") {
             Ok(())
         } else {
             bail!("hyprsunset: {reply}")
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scaling_roundtrips() {
-        for max in [1u32, 100, 255, 937, 96000] {
-            for p in 0..=100u8 {
-                let v = scale(p, max);
-                assert!(v <= max);
-                if max >= 100 {
-                    assert_eq!(unscale(v, max), p, "max={max} p={p}");
-                }
-            }
         }
     }
 }

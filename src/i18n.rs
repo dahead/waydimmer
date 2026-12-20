@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use clap::ValueEnum;
 
+use crate::brightness::Brightness;
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Lang {
     /// English
@@ -72,17 +74,18 @@ impl Lang {
 
     // --- UI strings -------------------------------------------------------
 
-    pub fn brightness(self, percent: u8) -> String {
+    pub fn brightness(self, level: Brightness) -> String {
         match self {
-            Lang::En => format!("Brightness: {percent} %"),
-            Lang::De => format!("Helligkeit: {percent} %"),
+            Lang::En => format!("Brightness: {level}"),
+            Lang::De => format!("Helligkeit: {level}"),
         }
     }
 
-    pub fn hint(self, restore: u8) -> String {
+    pub fn hint(self, restore: Brightness) -> String {
+        let full = Brightness::FULL;
         match self {
-            Lang::En => format!("Wheel: brighter/darker · Click: 100 % ↔ {restore} %"),
-            Lang::De => format!("Mausrad: heller/dunkler · Klick: 100 % ↔ {restore} %"),
+            Lang::En => format!("Wheel: brighter/darker · Click: {full} ↔ {restore}"),
+            Lang::De => format!("Mausrad: heller/dunkler · Klick: {full} ↔ {restore}"),
         }
     }
 

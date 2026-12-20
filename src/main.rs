@@ -1,5 +1,6 @@
 mod autostart;
 mod backend;
+mod brightness;
 mod i18n;
 mod icon;
 mod tray;
@@ -13,6 +14,7 @@ use ksni::blocking::TrayMethods as _;
 
 use autostart::{Autostart, AutostartUnit};
 use backend::{Backend, Backlight, Ddc, Hyprsunset};
+use brightness::{Brightness, Floor, Step};
 use i18n::Lang;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
@@ -35,13 +37,13 @@ struct Args {
     #[arg(short, long, value_enum, value_delimiter = ',', default_value = "auto")]
     backend: Vec<Kind>,
 
-    /// Step per wheel notch in percent
-    #[arg(short, long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(1..=50))]
-    step: u8,
+    /// Step per wheel notch in percent (1–50)
+    #[arg(short, long, default_value = "5")]
+    step: Step,
 
     /// Minimum brightness in percent (default: 0 for hardware, 20 for gamma)
-    #[arg(short, long, value_parser = clap::value_parser!(u8).range(0..=100))]
-    min: Option<u8>,
+    #[arg(short, long)]
+    min: Option<Floor>,
 
     /// Invert scroll direction (if the tray host reports it the other way round)
     #[arg(short, long)]
@@ -125,26 +127,26 @@ fn main() -> Result<()> {
 
     let labels = Lang::ALL.map(|l| backends.iter().map(|b| b.label(l)).collect()).to_vec();
     let only_gamma = backends.iter().all(|b| b.is_software());
-    let min = args.min.unwrap_or(if only_gamma { 20 } else { 0 });
+    let floor = args.min.unwrap_or(if only_gamma { Floor::SOFTWARE } else { Floor::HARDWARE });
 
-    let level = backends.iter_mut().find_map(|b| b.get()).unwrap_or(100).max(min);
-    log::info!("initial brightness: {level} %");
+    let level = floor.lift(backends.iter_mut().find_map(|b| b.get()).unwrap_or(Brightness::FULL));
+    log::info!("initial brightness: {level}");
 
     let unit = AutostartUnit::for_this_process()
         .inspect_err(|e| log::warn!("autostart unavailable: {e:#}"))
         .ok();
     let autostart = unit.as_ref().map_or(Autostart::Disabled, AutostartUnit::state);
 
-    let (tx, rx) = mpsc::channel::<u8>();
+    let (tx, rx) = mpsc::channel::<Brightness>();
     let tray = tray::DimTray {
         level,
         step: args.step,
-        min,
+        floor,
         invert: args.invert,
         lang: args.lang.unwrap_or_else(Lang::load),
         backends: labels,
         tx,
-        restore: if level < 100 { level } else { 50 },
+        restore: if level < Brightness::FULL { level } else { tray::DEFAULT_RESTORE },
         unit,
         autostart,
     };
@@ -161,7 +163,7 @@ fn main() -> Result<()> {
                 log::warn!("{e:#}");
             }
         }
-        log::debug!("brightness set: {target} %");
+        log::debug!("brightness set: {target}");
     }
     Ok(())
 }
