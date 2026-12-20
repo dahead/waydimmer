@@ -4,7 +4,8 @@
 #   make install    → copy binary to $(BINDIR) (default: ~/.local/bin), plus a
 #                     .desktop entry and icon for launchers (wofi, rofi, fuzzel …)
 #   make deploy     → install + restart the running instance
-#   make uninstall  → stop the instance, remove binary, .desktop entry and icon
+#   make uninstall  → stop the instance, remove binary, .desktop entry, icon and
+#                     the autostart unit (enabled via the tray menu)
 #
 # System-wide:  make && sudo make install PREFIX=/usr/local
 
@@ -62,7 +63,14 @@ restart: stop
 stop:
 	-@pkill -x $(BIN) && echo "→ stopped old instance" && sleep 0.5 || true
 
+# The autostart unit is created per user by the tray menu, so it lives in the
+# invoking user's systemd directory regardless of PREFIX.
+UNITDIR := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/systemd/user
+
 uninstall: stop
+	-@systemctl --user --quiet disable $(BIN).service 2>/dev/null || true
+	rm -f $(UNITDIR)/$(BIN).service
+	-@systemctl --user daemon-reload 2>/dev/null || true
 	rm -f $(DESTDIR)$(BINDIR)/$(BIN) $(DESTDIR)$(APPDIR)/$(BIN).desktop $(DESTDIR)$(ICONDIR)/$(BIN).svg
 
 clean:

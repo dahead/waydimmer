@@ -1,3 +1,4 @@
+mod autostart;
 mod backend;
 mod i18n;
 mod icon;
@@ -10,6 +11,7 @@ use anyhow::{Result, bail};
 use clap::{Parser, ValueEnum};
 use ksni::blocking::TrayMethods as _;
 
+use autostart::{Autostart, AutostartUnit};
 use backend::{Backend, Backlight, Ddc, Hyprsunset};
 use i18n::Lang;
 
@@ -128,6 +130,11 @@ fn main() -> Result<()> {
     let level = backends.iter_mut().find_map(|b| b.get()).unwrap_or(100).max(min);
     log::info!("initial brightness: {level} %");
 
+    let unit = AutostartUnit::for_this_process()
+        .inspect_err(|e| log::warn!("autostart unavailable: {e:#}"))
+        .ok();
+    let autostart = unit.as_ref().map_or(Autostart::Disabled, AutostartUnit::state);
+
     let (tx, rx) = mpsc::channel::<u8>();
     let tray = tray::DimTray {
         level,
@@ -138,6 +145,8 @@ fn main() -> Result<()> {
         backends: labels,
         tx,
         restore: if level < 100 { level } else { 50 },
+        unit,
+        autostart,
     };
     let _handle = tray.spawn()?;
 

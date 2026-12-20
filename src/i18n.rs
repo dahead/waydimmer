@@ -93,6 +93,13 @@ impl Lang {
         }
     }
 
+    pub fn autostart(self) -> &'static str {
+        match self {
+            Lang::En => "Start at login",
+            Lang::De => "Beim Anmelden starten",
+        }
+    }
+
     pub fn quit(self) -> &'static str {
         match self {
             Lang::En => "Quit",

@@ -35,6 +35,7 @@ Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
 - **Kontextmenü** mit Presets (100 / 75 / 50 / 25 % / Minimum)
 - **Flüssig auch bei schnellem Scrollen** – Zwischenwerte werden verworfen, nur der letzte Wert wird geschrieben
 - **Englisch / Deutsch**, umschaltbar im Tray-Menü
+- **Autostart** beim Anmelden, im Tray-Menü ein- und ausschaltbar (systemd-User-Unit)
 - **Nur eine Instanz** – ein erneuter Start (z. B. aus wofi/rofi) beendet sich sofort, wenn waydimmer schon läuft
 - Ein einzelnes Binary, keine GTK/Qt-Abhängigkeit – reines D-Bus ([`ksni`](https://crates.io/crates/ksni))
 
@@ -45,7 +46,7 @@ Ein schlankes Tray-Icon für Wayland/Hyprland: über dem Icon scrollen und
 | Mausrad ↑       | heller (+5 %)                                  |
 | Mausrad ↓       | dunkler (−5 %)                                 |
 | Linksklick      | 100 % ↔ zuletzt gedimmter Wert                 |
-| Rechtsklick     | Menü: Presets, aktive Backends, Sprache, Beenden |
+| Rechtsklick     | Menü: Presets, aktive Backends, Autostart, Sprache, Beenden |
 
 Die Oberfläche gibt es auf **Englisch** und **Deutsch** – umschaltbar über
 *Sprache* im Tray-Menü (gespeichert in `~/.config/waydimmer/lang`) oder mit
@@ -74,12 +75,23 @@ make install        # baut und installiert nach ~/.local/bin/waydimmer
 | `make`           | Release-Build                                                    |
 | `make install`   | Binary nach `$(PREFIX)/bin` (Default `~/.local`), `.desktop`-Eintrag nach `$(PREFIX)/share/applications`, Icon nach `$(PREFIX)/share/icons/hicolor` |
 | `make deploy`    | installieren und laufende Instanz neu starten                    |
-| `make uninstall` | Instanz beenden, Binary, `.desktop`-Eintrag und Icon entfernen   |
+| `make uninstall` | Instanz beenden, Binary, `.desktop`-Eintrag, Icon und Autostart-Unit entfernen |
 | `make test` / `make lint` | Tests / Clippy                                          |
 
 Systemweit: `make && sudo make install PREFIX=/usr/local`
 
 ### Autostart
+
+**Tray-Menü (systemd):** im Rechtsklick-Menü *Beim Anmelden starten* anhaken. Das
+schreibt `~/.config/systemd/user/waydimmer.service` und aktiviert die Unit für
+`graphical-session.target`; Abhaken deaktiviert und entfernt sie wieder. Die Unit
+startet das gerade laufende Binary mit den Optionen, mit denen es gestartet wurde.
+
+Voraussetzung ist eine Sitzung, die `graphical-session.target` aktiviert und
+`WAYLAND_DISPLAY` sowie `HYPRLAND_INSTANCE_SIGNATURE` an systemd weitergibt
+(z. B. Hyprland über `uwsm` gestartet). Prüfen mit
+`systemctl --user is-active graphical-session.target`. Andernfalls stattdessen
+über die Hyprland-Konfiguration starten:
 
 **Hyprland ≥ 0.57** (`~/.config/hypr/hyprland.lua`):
 
@@ -171,6 +183,7 @@ Log der per `make deploy` gestarteten Instanz: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/tray.rs`    | StatusNotifierItem: Scroll, Klick, Menü, Tooltip |
 | `src/backend.rs` | DDC/CI, Backlight (logind), hyprsunset |
 | `src/i18n.rs`    | Übersetzungen (en/de), gespeicherte Sprache |
+| `src/autostart.rs` | systemd-User-Unit für den Start beim Anmelden |
 | `src/icon.rs`    | Rendering des Sonnen-Icons (ARGB, mit Kantenglättung) |
 
 ## Lizenz

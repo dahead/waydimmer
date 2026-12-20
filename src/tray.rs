@@ -1,8 +1,9 @@
 use std::sync::mpsc::Sender;
 
-use ksni::menu::{MenuItem, RadioGroup, RadioItem, StandardItem, SubMenu};
+use ksni::menu::{CheckmarkItem, MenuItem, RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::{Icon, Orientation, ToolTip};
 
+use crate::autostart::{Autostart, AutostartUnit};
 use crate::i18n::Lang;
 use crate::icon;
 
@@ -17,6 +18,9 @@ pub struct DimTray {
     pub tx: Sender<u8>,
     /// Level to return to when left-click toggles back from 100 %.
     pub restore: u8,
+    /// Systemd user unit for starting at login; `None` if it cannot be managed here.
+    pub unit: Option<AutostartUnit>,
+    pub autostart: Autostart,
 }
 
 impl DimTray {
@@ -40,6 +44,25 @@ impl DimTray {
             label: format!("{percent} %"),
             icon_name: if percent == self.level { "object-select-symbolic".into() } else { String::new() },
             activate: Box::new(move |t: &mut Self| t.set_level(percent.into())),
+            ..Default::default()
+        }
+        .into()
+    }
+
+    fn toggle_autostart(&mut self) {
+        let Some(unit) = &self.unit else { return };
+        if let Err(e) = unit.set(self.autostart.toggled()) {
+            log::warn!("autostart: {e:#}");
+        }
+        // Ask systemd instead of assuming the change went through.
+        self.autostart = unit.state();
+    }
+
+    fn autostart_item(&self) -> MenuItem<Self> {
+        CheckmarkItem {
+            label: self.lang.autostart().into(),
+            checked: self.autostart.is_enabled(),
+            activate: Box::new(Self::toggle_autostart),
             ..Default::default()
         }
         .into()
@@ -125,6 +148,9 @@ impl ksni::Tray for DimTray {
             StandardItem { label: b.replace('_', "__"), enabled: false, ..Default::default() }.into()
         }));
         items.push(MenuItem::Separator);
+        if self.unit.is_some() {
+            items.push(self.autostart_item());
+        }
         items.push(self.language_menu());
         items.push(
             StandardItem {
