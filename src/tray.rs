@@ -44,13 +44,14 @@ pub struct TrayState {
 }
 
 impl TrayState {
-    fn change(&mut self, change: impl FnOnce(&mut Dimmer)) {
+    fn change<R>(&mut self, change: impl FnOnce(&mut Dimmer) -> R) -> R {
         let before = self.dimmer.clone();
-        change(&mut self.dimmer);
+        let result = change(&mut self.dimmer);
         if self.dimmer != before {
             // The worker coalesces bursts, so sending every step is fine.
             let _ = self.worker.send(Job::Apply(self.dimmer.clone()));
         }
+        result
     }
 
     /// Takes the screens connected now in place of the ones before.
@@ -102,7 +103,9 @@ impl TrayState {
         let level = self.dimmer.floored(level);
         let current = self.dimmer.levels_of(control).map(Levels::level);
         let control = control.clone();
-        choice(&level.to_string(), current == Some(level), move |t| t.change(|d| d.set(&control, level)))
+        choice(&level.to_string(), current == Some(level), move |t| {
+            t.change(|d| d.set(&control, level));
+        })
     }
 
     fn mode_item(&self, control: &Control, mode: Mode) -> MenuItem<DimIcon> {
@@ -273,7 +276,9 @@ impl ksni::Tray for DimIcon {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.tray.act(|t| t.change(|d| d.toggle_full(&self.control)));
+        self.tray.act(|t| {
+            t.change(|d| d.toggle_full(&self.control));
+        });
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {

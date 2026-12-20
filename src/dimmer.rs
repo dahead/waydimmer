@@ -37,6 +37,11 @@ impl AutoMode {
     }
 }
 
+/// A change by hand has ended auto mode: from now on the brightness stays
+/// where it was put until auto mode is switched on again.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct AutoModeEnded;
+
 /// Whether the screens are dimmed together or one by one.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -172,17 +177,18 @@ impl Dimmer {
     }
 
     /// A level chosen by hand for the screens `control` reaches; ends auto mode.
-    pub fn set(&mut self, control: &Control, level: Brightness) {
-        self.change(control, |levels| levels.at(level));
+    pub fn set(&mut self, control: &Control, level: Brightness) -> Option<AutoModeEnded> {
+        self.change(control, |levels| levels.at(level))
     }
 
-    pub fn step(&mut self, control: &Control, step: Step, direction: Direction) {
-        self.change(control, |levels| levels.at(levels.level().stepped(step, direction)));
+    /// One step brighter or darker by hand; ends auto mode.
+    pub fn step(&mut self, control: &Control, step: Step, direction: Direction) -> Option<AutoModeEnded> {
+        self.change(control, |levels| levels.at(levels.level().stepped(step, direction)))
     }
 
-    /// Full brightness, or back to the level dimmed to before.
-    pub fn toggle_full(&mut self, control: &Control) {
-        self.change(control, Levels::toggled_full);
+    /// Full brightness, or back to the level dimmed to before; ends auto mode.
+    pub fn toggle_full(&mut self, control: &Control) -> Option<AutoModeEnded> {
+        self.change(control, Levels::toggled_full)
     }
 
     /// Switches between sync and manual mode. Going to sync mode brings all
@@ -276,13 +282,16 @@ impl Dimmer {
         self.screens.iter().filter(move |s| self.mode.reaches(control, s))
     }
 
-    /// A change by hand to the screens `control` reaches; ends auto mode.
-    fn change(&mut self, control: &Control, change: impl Fn(Levels) -> Levels) {
+    /// A change by hand to the screens `control` reaches; ends auto mode,
+    /// and says so if it was on.
+    fn change(&mut self, control: &Control, change: impl Fn(Levels) -> Levels) -> Option<AutoModeEnded> {
+        let ended = self.auto.is_on().then_some(AutoModeEnded);
         self.auto = AutoMode::Off;
         let (mode, floor) = (self.mode, self.floor);
         for screen in self.screens.iter_mut().filter(|s| mode.reaches(control, s)) {
             screen.set(change(screen.levels()).lifted(floor));
         }
+        ended
     }
 
     fn lift_all(&mut self) {
@@ -460,9 +469,11 @@ mod tests {
         let mut dimmer = Dimmer::new(vec![screen("a", 70)], Floor::HARDWARE, None).unwrap();
         dimmer.toggle_auto(&schedule, at("12:00"));
         assert!(dimmer.is_auto());
-        dimmer.step(&Control::AllScreens, "5".parse().unwrap(), Direction::Darker);
+        let darker = |d: &mut Dimmer| d.step(&Control::AllScreens, "5".parse().unwrap(), Direction::Darker);
+        assert_eq!(darker(&mut dimmer), Some(AutoModeEnded));
         assert!(!dimmer.is_auto());
+        assert_eq!(darker(&mut dimmer), None, "only the change that ends auto mode says so");
         dimmer.follow(&schedule, at("19:00"));
-        assert_eq!(levels(&dimmer), [95]);
+        assert_eq!(levels(&dimmer), [90]);
     }
 }
