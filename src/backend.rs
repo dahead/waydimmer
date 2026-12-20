@@ -46,9 +46,26 @@ impl Outputs {
         Self { backends, applied: HashMap::new() }
     }
 
-    /// Gamma dimming alone needs a floor that keeps the picture visible.
-    pub fn default_floor(&self) -> Floor {
-        if self.backends.iter().all(|b| b.is_software()) { Floor::SOFTWARE } else { Floor::HARDWARE }
+    /// The floor chosen on the command line, if any; otherwise one that suits
+    /// these screens: gamma dimming alone needs one that keeps the picture visible.
+    pub fn floor(&self, chosen: Option<Floor>) -> Floor {
+        chosen.unwrap_or_else(|| {
+            if self.backends.iter().all(|b| b.is_software()) { Floor::SOFTWARE } else { Floor::HARDWARE }
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.backends.is_empty()
+    }
+
+    /// True if both dim the same screens, in any order.
+    pub fn has_same_screens(&self, other: &Outputs) -> bool {
+        let ids = |o: &Outputs| {
+            let mut ids: Vec<ScreenId> = o.backends.iter().map(|b| b.id()).collect();
+            ids.sort();
+            ids
+        };
+        ids(self) == ids(other)
     }
 
     /// Every screen at its current level; one that cannot be read counts as

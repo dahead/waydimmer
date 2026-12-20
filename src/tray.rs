@@ -4,12 +4,13 @@ use ksni::menu::{MenuItem, StandardItem, SubMenu};
 use ksni::{Icon, Orientation, ToolTip};
 
 use crate::autostart::{Autostart, AutostartUnit};
-use crate::brightness::{Brightness, Direction, Step};
+use crate::brightness::{Brightness, Direction, Floor, Step};
 use crate::dimmer::Dimmer;
 use crate::i18n::Lang;
 use crate::icon;
 use crate::schedule::{Schedule, TimeOfDay};
-use crate::screen::Target;
+use crate::screen::{Screen, Target};
+use crate::worker::Job;
 
 /// Levels offered in the menu, besides the floor.
 const PRESETS: [Brightness; 5] = [
@@ -37,7 +38,7 @@ pub struct DimTray {
     /// Time schedule for auto mode; `None` if the settings file has none.
     pub schedule: Option<Schedule>,
     /// Receives the dimmer after every change, to set the screens and save it.
-    pub tx: Sender<Dimmer>,
+    pub tx: Sender<Job>,
     /// Systemd user unit for starting at login; `None` if it cannot be managed here.
     pub unit: Option<AutostartUnit>,
     pub autostart: Autostart,
@@ -49,8 +50,17 @@ impl DimTray {
         change(&mut self.dimmer);
         if self.dimmer != before {
             // The worker coalesces bursts, so sending every step is fine.
-            let _ = self.tx.send(self.dimmer.clone());
+            let _ = self.tx.send(Job::Apply(self.dimmer.clone()));
         }
+    }
+
+    /// Takes the screens connected now in place of the ones before.
+    pub fn replace_screens(&mut self, found: Vec<Screen>, floor: Floor) {
+        self.change(|d| {
+            if let Err(e) = d.replace_screens(found, floor) {
+                log::warn!("{e}, keeping the screens found before");
+            }
+        });
     }
 
     /// Lets auto mode apply a time window that has begun since the last check.

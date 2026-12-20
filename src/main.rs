@@ -2,6 +2,7 @@ mod autostart;
 mod backend;
 mod brightness;
 mod dimmer;
+mod hotplug;
 mod i18n;
 mod icon;
 mod schedule;
@@ -27,8 +28,9 @@ use i18n::Lang;
 use schedule::TimeOfDay;
 use settings::SettingsFile;
 use state::StateFile;
+use hotplug::MonitorWatch;
 use tray::DimTray;
-use worker::Worker;
+use worker::{Job, Worker};
 
 /// How often auto mode checks whether a new time window has begun.
 const SCHEDULE_CHECK: Duration = Duration::from_secs(30);
@@ -110,7 +112,7 @@ fn main() -> Result<()> {
     }
 
     let mut outputs = Outputs::new(backends);
-    let floor = args.min.unwrap_or_else(|| outputs.default_floor());
+    let floor = outputs.floor(args.min);
 
     let schedule = SettingsFile::locate().and_then(|file| {
         let schedule = file.schedule().inspect_err(|e| log::warn!("auto mode unavailable: {e:#}")).ok().flatten();
@@ -143,29 +145,37 @@ fn main() -> Result<()> {
         .ok();
     let autostart = unit.as_ref().map_or(Autostart::Disabled, AutostartUnit::state);
 
-    let (tx, rx) = mpsc::channel::<Dimmer>();
+    let (tx, rx) = mpsc::channel::<Job>();
     // Brings the screens to the restored levels.
-    tx.send(dimmer.clone())?;
+    tx.send(Job::Apply(dimmer.clone()))?;
     let tray = DimTray {
         dimmer,
         step: args.step,
         invert: args.invert,
         lang: args.lang.unwrap_or_else(Lang::load),
         schedule,
-        tx,
+        tx: tx.clone(),
         unit,
         autostart,
     };
     let handle = tray.spawn()?;
+    let schedule_handle = handle.clone();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(SCHEDULE_CHECK);
-            if handle.update(DimTray::follow_schedule).is_none() {
+            if schedule_handle.update(DimTray::follow_schedule).is_none() {
                 break;
             }
         }
     });
 
-    Worker::new(outputs, state_file).run(rx);
+    match MonitorWatch::locate() {
+        Some(watch) => {
+            std::thread::spawn(move || watch.run(&tx));
+        }
+        None => log::info!("not running under Hyprland, screens plugged in later are not noticed"),
+    }
+
+    Worker::new(outputs, state_file, choice, args.min, handle).run(rx);
     Ok(())
 }
