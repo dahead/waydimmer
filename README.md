@@ -255,6 +255,7 @@ Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
 | `src/worker.rs`  | applies the levels to the screens, saves the state, looks for screens again |
 | `src/hotplug.rs` | Hyprland's event socket: monitors added and removed |
 | `src/tray.rs`    | StatusNotifierItem: scroll, click, menu, tooltip |
+| `src/icons.rs`   | puts the icons on the bar and keeps them up to date |
 | `src/dimmer.rs`  | levels per screen, screen choice, auto mode |
 | `src/brightness.rs` | brightness, step and minimum as value types |
 | `src/screen.rs`  | screen identity and the screens a change applies to |

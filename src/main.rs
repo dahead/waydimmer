@@ -5,6 +5,7 @@ mod dimmer;
 mod hotplug;
 mod i18n;
 mod icon;
+mod icons;
 mod schedule;
 mod screen;
 mod settings;
@@ -18,7 +19,6 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use clap::Parser;
-use ksni::blocking::TrayMethods as _;
 
 use autostart::{Autostart, AutostartUnit};
 use backend::{BackendChoice, Kind, Outputs};
@@ -29,7 +29,8 @@ use schedule::TimeOfDay;
 use settings::SettingsFile;
 use state::StateFile;
 use hotplug::MonitorWatch;
-use tray::DimTray;
+use icons::Icons;
+use tray::{SharedTray, TrayState};
 use worker::{Job, Worker};
 
 /// How often auto mode checks whether a new time window has begun.
@@ -148,24 +149,25 @@ fn main() -> Result<()> {
     let (tx, rx) = mpsc::channel::<Job>();
     // Brings the screens to the restored levels.
     tx.send(Job::Apply(dimmer.clone()))?;
-    let tray = DimTray {
+    let (outdated_tx, outdated_rx) = mpsc::channel();
+    let state = TrayState {
         dimmer,
         step: args.step,
         invert: args.invert,
         lang: args.lang.unwrap_or_else(Lang::load),
         schedule,
-        tx: tx.clone(),
+        worker: tx.clone(),
         unit,
         autostart,
     };
-    let handle = tray.spawn()?;
-    let schedule_handle = handle.clone();
+    let tray = SharedTray::new(state, outdated_tx);
+    let icons = Icons::show(&tray)?;
+    std::thread::spawn(move || icons.run(outdated_rx));
+    let schedule_tray = tray.clone();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(SCHEDULE_CHECK);
-            if schedule_handle.update(DimTray::follow_schedule).is_none() {
-                break;
-            }
+            schedule_tray.act(TrayState::follow_schedule);
         }
     });
 
@@ -176,6 +178,6 @@ fn main() -> Result<()> {
         None => log::info!("not running under Hyprland, screens plugged in later are not noticed"),
     }
 
-    Worker::new(outputs, state_file, choice, args.min, handle).run(rx);
+    Worker::new(outputs, state_file, choice, args.min, tray).run(rx);
     Ok(())
 }

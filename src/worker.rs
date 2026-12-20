@@ -5,13 +5,12 @@
 
 use std::sync::mpsc::Receiver;
 
-use ksni::blocking::Handle;
 
 use crate::backend::{BackendChoice, Outputs};
 use crate::brightness::Floor;
 use crate::dimmer::Dimmer;
 use crate::state::StateFile;
-use crate::tray::DimTray;
+use crate::tray::SharedTray;
 
 /// What the worker is asked to do.
 pub enum Job {
@@ -45,7 +44,7 @@ pub struct Worker {
     choice: BackendChoice,
     /// Minimum chosen on the command line, if any.
     min: Option<Floor>,
-    tray: Handle<DimTray>,
+    tray: SharedTray,
 }
 
 impl Worker {
@@ -54,7 +53,7 @@ impl Worker {
         state_file: Option<StateFile>,
         choice: BackendChoice,
         min: Option<Floor>,
-        tray: Handle<DimTray>,
+        tray: SharedTray,
     ) -> Self {
         Self { outputs, state_file, choice, min, tray }
     }
@@ -102,6 +101,6 @@ impl Worker {
         let floor = self.outputs.floor(self.min);
         let screens = self.outputs.screens();
         log::info!("screens now: {}", screens.iter().map(|s| s.id().to_string()).collect::<Vec<_>>().join(", "));
-        self.tray.update(move |tray| tray.replace_screens(screens, floor));
+        self.tray.act(|tray| tray.replace_screens(screens, floor));
     }
 }
