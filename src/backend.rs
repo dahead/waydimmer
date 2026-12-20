@@ -298,8 +298,8 @@ impl Backend for Hyprsunset {
 
     fn label(&self, lang: Lang) -> String {
         match lang {
-            Lang::En => "Gamma: hyprsunset (all outputs)",
-            Lang::De => "Gamma: hyprsunset (alle Ausgänge)",
+            Lang::En => "Gamma (all outputs)",
+            Lang::De => "Gamma (alle Ausgänge)",
         }
         .into()
     }

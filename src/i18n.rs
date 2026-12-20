@@ -103,22 +103,22 @@ impl Lang {
 
     pub fn all_screens(self) -> &'static str {
         match self {
-            Lang::En => "All screens (in sync)",
-            Lang::De => "Alle Bildschirme (synchron)",
+            Lang::En => "All screens",
+            Lang::De => "Alle Bildschirme",
         }
     }
 
     pub fn auto_mode(self) -> &'static str {
         match self {
-            Lang::En => "Auto mode (time schedule)",
-            Lang::De => "Automatik (Zeitplan)",
+            Lang::En => "Auto mode",
+            Lang::De => "Automatik",
         }
     }
 
     pub fn no_schedule(self) -> &'static str {
         match self {
-            Lang::En => "Auto mode: no schedule in ~/.config/waydimmer/config.toml",
-            Lang::De => "Automatik: kein Zeitplan in ~/.config/waydimmer/config.toml",
+            Lang::En => "Auto mode (no schedule)",
+            Lang::De => "Automatik (kein Zeitplan)",
         }
     }
 

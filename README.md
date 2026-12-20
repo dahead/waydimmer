@@ -1,7 +1,5 @@
 <div align="center">
 
-**English** | [Deutsch](README.de.md)
-
 # ☀️ waydimmer
 
 **Screen brightness on your mouse wheel – right from the system tray.**
@@ -55,7 +53,7 @@ A lightweight tray icon for Wayland/Hyprland: scroll over the icon and
 
 With more than one screen the menu has a *Screens* submenu:
 
-- **All screens (in sync)** (default): wheel, click and presets set every
+- **All screens** (default): wheel, click and presets set every
   screen to the same level. Switching back to it brings all screens to the
   level of the screen chosen before.
 - **A single screen**: wheel, click and presets change only that screen;
@@ -87,12 +85,13 @@ brightness = 30
 - Windows must not overlap. Times outside every window leave the brightness as it is.
 - `brightness` is 0–100; it is raised to the minimum (`--min`) if it lies below.
 
-With a valid schedule the menu shows *Auto mode (time schedule)*. While it is
+With a valid schedule the menu entry *Auto mode* can be switched on (without
+one it is greyed out as *Auto mode (no schedule)*). While it is
 ticked, every screen is set to a window's brightness when that window begins
 (checked every 30 s), regardless of which screen the menu controls. Any manual
 change (wheel, click, preset) unticks auto mode. The file is read at startup:
-restart waydimmer after editing it. Errors in it are logged and auto mode is
-then not offered.
+restart waydimmer after editing it. Errors in it are logged and auto mode stays
+greyed out.
 
 ### State across restarts
 
@@ -218,7 +217,7 @@ On startup waydimmer logs every detected monitor (`DDC: <model> …`).
 | `DDC/CI: no monitors found` | Check the `i2c` group, the `i2c-dev` module and the DDC/CI option on the monitor. |
 | Screen doesn't get fully dark | Intended: gamma stops at 20 %. Adjust with `--min`. |
 
-| Auto mode missing from the menu | No valid schedule in `~/.config/waydimmer/config.toml`; the log names the error. Restart after editing. |
+| *Auto mode (no schedule)* greyed out | No valid schedule in `~/.config/waydimmer/config.toml`; the log names the error. Restart after editing. |
 | Auto mode unticks itself | Intended: any manual change ends auto mode. Tick it again in the menu. |
 
 Log of an instance started via `make deploy`: `$XDG_RUNTIME_DIR/waydimmer.log`
